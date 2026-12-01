@@ -1,21 +1,67 @@
 {
   "config": {
     "step": {
-      "user": {
-        "title": "Yhdistä GTFS-RT-syöte",
-        "description": "Lisää ajoneuvojen sijaintitietoja tarjoavan GTFS-Realtime-syötteen URL-osoite.",
+      "account": {
+        "title": "Vaihe 1: API-avaimet ja liikennealue",
+        "description": "Syötä API-avaimet kerran. Tämän jälkeen voit lisätä pysäkkejä suoraan ilman avainten uudelleensyöttöä.",
         "data": {
-          "feed_url": "GTFS-RT-syötteen URL",
-          "api_key": "Digitransit-tilausavain (valinnainen)"
+          "api_key": "Digitransit API-avain (pakollinen)",
+          "region": "Liikennealue",
+          "waltti_city": "Waltti-kaupunki (bussien karttaseurantaa varten)",
+          "waltti_client_id": "Waltti Client ID (valinnainen, karttaseuranta)",
+          "waltti_client_secret": "Waltti Client Secret (valinnainen, karttaseuranta)",
+          "lang": "Kieli"
+        }
+      },
+      "search_stop": {
+        "title": "Hae pysäkkiä",
+        "data": {
+          "feed_id": "Liikennöitsijä / alue (valinnainen)",
+          "search_term": "Pysäkin nimi tai numero"
+        }
+      },
+      "select_stop": {
+        "title": "Pysäkin asetukset",
+        "data": {
+          "stop_id": "Valitse pysäkki",
+          "departures_count": "Näytettävien lähtöjen määrä",
+          "route_filter": "Linjasuodatus (esim. 27, 14 — tyhjä = kaikki)",
+          "walk_time": "Kävelyaika pysäkille (minuuttia)",
+          "track_vehicles": "Näytä linjojen bussit kartalla (GTFS-RT)"
         }
       }
     },
     "error": {
-      "invalid_url": "Anna HTTP- tai HTTPS-osoite.",
-      "cannot_connect": "Syötteeseen ei saatu yhteyttä tai sen tietoja ei voitu lukea."
+      "invalid_auth": "Digitransit API-avain hylättiin.",
+      "cannot_connect": "Yhteys Digitransit-rajapintaan epäonnistui.",
+      "no_stops_found": "Pysäkkejä ei löytynyt hakusanalla."
     },
     "abort": {
-      "already_configured": "Tämä syöte on jo määritetty."
+      "account_invalid_auth": "Tallennettu Digitransit API-avain ei enää kelpaa. Päivitä se ensin 'API-avaimet ja asetukset' -kohdan Määritä-painikkeesta.",
+      "cannot_connect": "Yhteys Digitransit-rajapintaan epäonnistui."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Muokkaa asetuksia",
+        "data": {
+          "api_key": "Digitransit API-avain",
+          "region": "Liikennealue",
+          "waltti_city": "Waltti-kaupunki",
+          "waltti_client_id": "Waltti Client ID",
+          "waltti_client_secret": "Waltti Client Secret",
+          "lang": "Kieli",
+          "departures_count": "Näytettävien lähtöjen määrä",
+          "route_filter": "Linjasuodatus (esim. 27, 14)",
+          "walk_time": "Kävelyaika pysäkille (minuuttia)",
+          "track_vehicles": "Näytä linjojen bussit kartalla"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Digitransit API-avain hylättiin.",
+      "cannot_connect": "Yhteys Digitransit-rajapintaan epäonnistui."
     }
   }
 }
