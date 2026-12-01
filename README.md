@@ -1,4 +1,4 @@
-# 🚧 WORK IN PROGRESS (WIP) — Kehitysversio v0.1.0 🚧
+# 🚧 WORK IN PROGRESS (WIP) — Kehitysversio v0.1.1 🚧
 
 > **HUOMIO / WARNING:** Tämä integraatio on aktiivisessa kehitysvaiheessa (**Work In Progress**). Ominaisuudet, entiteettien nimet ja asetusrakenne voivat vielä muuttua versioiden välillä.
 
@@ -10,12 +10,12 @@ Home Assistant -integraatio (HACS), joka yhdistää **Digitransit Routing v2** -
 
 [![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=SnowyCrunchybar&repository=ha-joukkoliikenne&category=integration)
 
-## Ominaisuudet (v0.1.0)
+## Ominaisuudet (v0.1.1)
 
 * **Kaksivaiheinen käyttöönotto:** API-avaimet syötetään vain kerran erilliseen *API-avaimet ja asetukset* -merkintään. Uusien pysäkkien lisääminen sujuu sen jälkeen suoraan pysäkkihaulla ilman avainten uudelleensyöttöä.
-* **Pysäkkisensorit (`sensor`):** Seuraavan lähdön minuuttimäärä, tiivistetty lähtölista (`compact_departures`) sekä tarkat vuorotiedot ja reaaliaikaisuus.
-* **Reaaliaikainen bussiseuranta kartalla (`device_tracker`):** Suodattaa Waltti GTFS-RT -syötteestä (`data.waltti.fi`) pysäkillesi tulossa olevat tai valitsemiesi linjojen bussit kartalle.
-* **Jälkikäteinen muokkaus (`Options Flow`):** Voit muokata jokaisen pysäkin lähtöjen määrää, linjasuodatusta, kävelyaikaa ja karttaseurantaa suoraan **Määritä**-painikkeesta.
+* **Pysäkkisensorit (`sensor`):** Seuraavan lähdön minuuttimäärä (12 tunnin aikaikkuna eteenpäin), tiivistetty lähtölista (`compact_departures`), linjanumero (`next_route`), määränpää (`next_headsign`) sekä tarkat vuorotiedot.
+* **Reaaliaikainen bussiseuranta kartalla (`device_tracker`):** Suodattaa Waltti GTFS-RT -syötteestä (`data.waltti.fi`) pysäkillesi tulossa olevat tai valitsemiesi linjojen bussit kartalle linjanumerolla ja määränpäällä varustettuna.
+* **Jälkikäteinen muokkaus (`Options Flow`):** Voit muokata sekä yhteisiä API-avaimia että jokaisen pysäkin lähtöjen määrää, linjasuodatusta, kävelyaikaa ja karttaseurantaa suoraan **Määritä**-painikkeesta.
 
 ## Tarvittavat API-avaimet
 

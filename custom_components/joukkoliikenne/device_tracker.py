@@ -54,8 +54,8 @@ class JoukkoliikenneVehicleTracker(
         """Initialize vehicle slot tracker."""
         super().__init__(coordinator)
         self._slot = slot_index
+        self._entry_title = entry.title
         self._attr_unique_id = f"{entry.entry_id}_vehicle_{slot_index + 1}"
-        self._attr_name = f"{entry.title} auto {slot_index + 1}"
 
     @property
     def _vehicle(self) -> dict[str, Any] | None:
@@ -63,6 +63,17 @@ class JoukkoliikenneVehicleTracker(
         if self._slot < len(vehicles):
             return vehicles[self._slot]
         return None
+
+    @property
+    def name(self) -> str:
+        """Dynamic entity name showing route and destination when active."""
+        if self._vehicle:
+            route = self._vehicle.get("route") or ""
+            headsign = self._vehicle.get("headsign") or ""
+            label = f"{route} {headsign}".strip()
+            if label:
+                return f"{label} ({self._entry_title} #{self._slot + 1})"
+        return f"{self._entry_title} auto {self._slot + 1}"
 
     @property
     def available(self) -> bool:
@@ -86,13 +97,14 @@ class JoukkoliikenneVehicleTracker(
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        """Return speed, heading, route, and vehicle ID."""
+        """Return route, destination, speed, heading, and vehicle ID."""
         if not self._vehicle:
             return {}
         return {
+            "route": self._vehicle.get("route"),
+            "headsign": self._vehicle.get("headsign"),
             "route_id": self._vehicle.get("route_id"),
             "trip_id": self._vehicle.get("trip_id"),
-            "headsign": self._vehicle.get("headsign"),
             "license_plate": self._vehicle.get("license_plate"),
             "speed_kmh": self._vehicle.get("speed_kmh"),
             "bearing": self._vehicle.get("bearing"),

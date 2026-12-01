@@ -64,7 +64,8 @@ class JoukkoliikenneStopSensor(CoordinatorEntity[StopUpdateCoordinator], SensorE
         """Return upcoming departures and compact summary."""
         departures = (self.coordinator.data or {}).get("departures", [])
         compact = ", ".join(
-            f"{d['realtime_departure']} {d['route']}" for d in departures[:4]
+            f"{d['realtime_departure']} {d['route']} ({d['headsign']})"
+            for d in departures[:4]
         )
         return {
             "next_route": departures[0]["route"] if departures else None,

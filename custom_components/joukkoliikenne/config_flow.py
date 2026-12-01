@@ -54,8 +54,8 @@ class JoukkoliikenneConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     ) -> config_entries.OptionsFlow:
         """Return appropriate options flow for account vs. stop entry."""
         if config_entry.data.get(CONF_ENTRY_TYPE) == ENTRY_TYPE_ACCOUNT:
-            return AccountOptionsFlow(config_entry)
-        return StopOptionsFlow(config_entry)
+            return AccountOptionsFlow()
+        return StopOptionsFlow()
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -266,9 +266,6 @@ class JoukkoliikenneConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 class AccountOptionsFlow(config_entries.OptionsFlow):
     """Edit shared API keys and reload all stops automatically."""
 
-    def __init__(self, config_entry: config_entries.ConfigEntry) -> None:
-        self.config_entry = config_entry
-
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> config_entries.FlowResult:
@@ -360,9 +357,6 @@ class AccountOptionsFlow(config_entries.OptionsFlow):
 
 class StopOptionsFlow(config_entries.OptionsFlow):
     """Edit individual stop settings (departures, route filter, walk time, map tracking)."""
-
-    def __init__(self, config_entry: config_entries.ConfigEntry) -> None:
-        self.config_entry = config_entry
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None

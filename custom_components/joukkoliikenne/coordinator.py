@@ -67,12 +67,15 @@ class StopUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         processed_departures: list[dict[str, Any]] = []
         active_trip_ids: set[str] = set()
         active_route_ids: set[str] = set()
+        route_name_map: dict[str, str] = {}
+        trip_headsign_map: dict[str, str] = {}
 
         for item in stop_data.get("stoptimesWithoutPatterns", []):
             route_info = item.get("trip", {}).get("route", {})
-            short_name = (route_info.get("shortName") or "").upper()
+            short_name = route_info.get("shortName") or "?"
+            short_name_upper = short_name.upper()
 
-            if allowed_routes and short_name not in allowed_routes:
+            if allowed_routes and short_name_upper not in allowed_routes:
                 continue
 
             rt_ts = item["serviceDay"] + item["realtimeDeparture"]
@@ -86,15 +89,21 @@ class StopUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
             trip_gtfs_id = item.get("trip", {}).get("gtfsId", "")
             route_gtfs_id = route_info.get("gtfsId", "")
+            headsign = item.get("headsign", "")
+
             if trip_gtfs_id:
                 active_trip_ids.add(trip_gtfs_id)
+                stripped_trip = trip_gtfs_id.split(":", 1)[-1]
+                trip_headsign_map[stripped_trip] = headsign
             if route_gtfs_id:
                 active_route_ids.add(route_gtfs_id)
+                stripped_route = route_gtfs_id.split(":", 1)[-1]
+                route_name_map[stripped_route] = short_name
 
             processed_departures.append(
                 {
-                    "route": route_info.get("shortName", "?"),
-                    "headsign": item.get("headsign", ""),
+                    "route": short_name,
+                    "headsign": headsign,
                     "minutes": minutes_until,
                     "realtime_departure": rt_dt.strftime("%H:%M"),
                     "scheduled_departure": sched_dt.strftime("%H:%M"),
@@ -115,6 +124,8 @@ class StopUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "departures": processed_departures,
             "active_trip_ids": active_trip_ids,
             "active_route_ids": active_route_ids,
+            "route_name_map": route_name_map,
+            "trip_headsign_map": trip_headsign_map,
         }
 
 
@@ -144,6 +155,8 @@ class VehicleUpdateCoordinator(DataUpdateCoordinator[list[dict[str, Any]]]):
         stop_state = self.stop_coordinator.data or {}
         active_routes = stop_state.get("active_route_ids") or None
         active_trips = stop_state.get("active_trip_ids") or None
+        route_name_map = stop_state.get("route_name_map", {})
+        trip_headsign_map = stop_state.get("trip_headsign_map", {})
 
         if not active_routes and not active_trips:
             return []
@@ -157,5 +170,12 @@ class VehicleUpdateCoordinator(DataUpdateCoordinator[list[dict[str, Any]]]):
             raise ConfigEntryAuthFailed("Waltti-tunnukset hylättiin") from err
         except Exception as err:
             raise UpdateFailed(f"GTFS-RT haku epäonnistui: {err}") from err
+
+        for veh in vehicles:
+            r_id = veh.get("route_id", "")
+            t_id = veh.get("trip_id", "")
+            veh["route"] = route_name_map.get(r_id, r_id)
+            if not veh.get("headsign") and t_id in trip_headsign_map:
+                veh["headsign"] = trip_headsign_map[t_id]
 
         return vehicles[:5]

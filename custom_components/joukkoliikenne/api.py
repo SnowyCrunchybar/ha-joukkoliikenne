@@ -105,7 +105,7 @@ class JoukkoliikenneApiClient:
     async def get_stop_departures(
         self, stop_id: str, number_of_departures: int = 10
     ) -> dict[str, Any]:
-        """Fetch real-time departures for a single stop."""
+        """Fetch real-time departures for a single stop (12h lookahead)."""
         query = """
         query StopDepartures($id: String!, $count: Int!) {
           stop(id: $id) {
@@ -115,7 +115,7 @@ class JoukkoliikenneApiClient:
             vehicleMode
             lat
             lon
-            stoptimesWithoutPatterns(numberOfDepartures: $count) {
+            stoptimesWithoutPatterns(numberOfDepartures: $count, timeRange: 43200) {
               scheduledDeparture
               realtimeDeparture
               departureDelay
