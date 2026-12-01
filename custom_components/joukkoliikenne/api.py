@@ -10,7 +10,8 @@ from google.protobuf.message import DecodeError
 from google.transit import gtfs_realtime_pb2
 
 from .const import (
-    DIGITRAFFIC_GRAPHQL_ENDPOINT,
+    DIGITRAFFIC_LOCATIONS_ENDPOINT,
+    DIGITRAFFIC_TRAINS_ENDPOINT,
     GEOCODING_ENDPOINT,
     LOGGER,
     ROUTING_ENDPOINTS,
@@ -281,70 +282,57 @@ class JoukkoliikenneApiClient:
         include_cargo: bool = False,
         favorite_routes: set[str] | None = None,
     ) -> list[dict[str, Any]]:
-        """Fetch running VR / Fintraffic trains via Digitraffic GraphQL v2."""
+        """Fetch running VR / Fintraffic trains via Digitraffic REST v1 endpoints."""
         if not (include_long_distance or include_commuter or include_cargo or favorite_routes):
             return []
 
-        query = """
-        {
-          currentlyRunningTrains {
-            trainNumber
-            trainType
-            trainCategory
-            commuterLineid
-            operator {
-              shortCode
-            }
-            timeTableRows(where: {commercialStop: {equals: true}}) {
-              station {
-                name
-                shortCode
-              }
-            }
-            trainLocations(orderBy: {timestamp: DESCENDING}, take: 1) {
-              speed
-              timestamp
-              location
-            }
-          }
-        }
-        """
         headers = {
-            "Content-Type": "application/json",
             "Accept-Encoding": "gzip",
-            "Digitraffic-User": "ha-joukkoliikenne/0.2.3",
+            "Digitraffic-User": "ha-joukkoliikenne/0.2.4",
         }
         try:
-            async with self._session.post(
-                DIGITRAFFIC_GRAPHQL_ENDPOINT,
-                json={"query": query},
-                headers=headers,
-                timeout=aiohttp.ClientTimeout(total=15),
-            ) as resp:
-                if resp.status != 200:
-                    LOGGER.debug("Digitraffic HTTP %s", resp.status)
-                    return []
-                payload = await resp.json()
+            loc_resp, tr_resp = await asyncio.gather(
+                self._session.get(
+                    DIGITRAFFIC_LOCATIONS_ENDPOINT,
+                    headers=headers,
+                    timeout=aiohttp.ClientTimeout(total=15),
+                ),
+                self._session.get(
+                    DIGITRAFFIC_TRAINS_ENDPOINT,
+                    headers=headers,
+                    timeout=aiohttp.ClientTimeout(total=15),
+                ),
+            )
+            if loc_resp.status != 200:
+                LOGGER.debug("Digitraffic train-locations HTTP %s", loc_resp.status)
+                return []
+            locs_data = await loc_resp.json()
+            trains_meta_list = await tr_resp.json() if tr_resp.status == 200 else []
         except (aiohttp.ClientError, asyncio.TimeoutError) as err:
-            LOGGER.debug("Digitraffic connection error: %s", err)
+            LOGGER.debug("Digitraffic REST error: %s", err)
             return []
 
-        trains_raw = payload.get("data", {}).get("currentlyRunningTrains", [])
-        results: list[dict[str, Any]] = []
+        trains_meta: dict[str, dict[str, Any]] = {}
+        for tm in trains_meta_list if isinstance(trains_meta_list, list) else []:
+            tnum = str(tm.get("trainNumber") or "")
+            if tnum:
+                trains_meta[tnum] = tm
 
-        for tr in trains_raw:
-            locs = tr.get("trainLocations") or []
-            if not locs:
+        results: list[dict[str, Any]] = []
+        for item in locs_data if isinstance(locs_data, list) else []:
+            train_num = str(item.get("trainNumber") or "")
+            if not train_num:
                 continue
-            coords = (locs[0].get("location") or {}).get("coordinates") or []
+            loc = item.get("location") or {}
+            coords = loc.get("coordinates") or []
             if len(coords) < 2:
                 continue
 
             lon, lat = coords[0], coords[1]
-            category = tr.get("trainCategory") or ""
-            train_type = tr.get("trainType") or ""
-            train_num = str(tr.get("trainNumber") or "")
-            commuter_id = tr.get("commuterLineid") or ""
+            meta = trains_meta.get(train_num, {})
+            category = meta.get("trainCategory") or "Long-distance"
+            train_type = meta.get("trainType") or ""
+            commuter_id = meta.get("commuterLineid") or ""
 
             if commuter_id:
                 display_route = f"{commuter_id} ({train_num})"
@@ -374,9 +362,9 @@ class JoukkoliikenneApiClient:
             if not allowed:
                 continue
 
-            rows = tr.get("timeTableRows") or []
-            origin = rows[0]["station"]["name"] if rows else ""
-            dest = rows[-1]["station"]["name"] if rows else ""
+            rows = meta.get("timeTableRows") or []
+            origin = rows[0].get("stationShortCode", "") if rows else ""
+            dest = rows[-1].get("stationShortCode", "") if rows else ""
             headsign = f"{origin} → {dest}" if origin and dest else dest
 
             if is_cargo:
@@ -398,7 +386,7 @@ class JoukkoliikenneApiClient:
                     "category": category,
                     "latitude": lat,
                     "longitude": lon,
-                    "speed_kmh": locs[0].get("speed"),
+                    "speed_kmh": item.get("speed"),
                     "bearing": None,
                 }
             )

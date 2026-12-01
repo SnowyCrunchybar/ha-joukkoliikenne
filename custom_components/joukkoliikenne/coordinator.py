@@ -174,7 +174,7 @@ class GlobalHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.account_entry = account_entry
         self.layer_toggles: dict[str, bool] = {
             "long_distance_trains": True,
-            "commuter_trains": False,
+            "commuter_trains": True,
             "cargo_trains": False,
             "waltti_jyvaskyla": True,
             "waltti_tampere": False,

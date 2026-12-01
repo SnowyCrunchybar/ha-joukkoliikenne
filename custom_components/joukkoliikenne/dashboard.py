@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
+from homeassistant.components import frontend
 from homeassistant.components.lovelace import dashboard as lovelace_dashboard
 from homeassistant.components.lovelace.const import (
     CONF_ICON,
@@ -22,45 +23,69 @@ from .const import (
     DOMAIN,
     ENTRY_TYPE_STOP,
     LOGGER,
+    STATIC_URL_PATH,
 )
 
 
 async def async_create_or_update_dashboard(hass: HomeAssistant) -> None:
     """Register the Joukkoliikenne sidebar dashboard and populate its cards."""
-    lovelace_data = hass.data.get(LOVELACE_DOMAIN)
+    lovelace_data = hass.data.get(LOVELACE_DOMAIN) or hass.data.get("lovelace")
     if not lovelace_data:
-        LOGGER.debug("Lovelace data not yet initialized; skipping dashboard creation")
+        LOGGER.warning("Lovelace ei ole vielä alustettu; ohitetaan kojelaudan luonti")
         return
 
     dashboards = lovelace_data.dashboards
+    item_config = {
+        CONF_URL_PATH: DASHBOARD_URL_PATH,
+        CONF_TITLE: "Joukkoliikenne",
+        CONF_ICON: "mdi:bus-clock",
+        CONF_SHOW_IN_SIDEBAR: True,
+        CONF_REQUIRE_ADMIN: False,
+    }
+
     if DASHBOARD_URL_PATH not in dashboards:
         try:
-            dashboards_collection = lovelace_dashboard.DashboardsCollection(hass)
-            await dashboards_collection.async_load()
-            await dashboards_collection.async_create_item(
-                {
-                    CONF_URL_PATH: DASHBOARD_URL_PATH,
-                    CONF_TITLE: "Joukkoliikenne",
-                    CONF_ICON: "mdi:bus-clock",
-                    CONF_SHOW_IN_SIDEBAR: True,
-                    CONF_REQUIRE_ADMIN: False,
-                }
-            )
+            collection = lovelace_dashboard.DashboardsCollection(hass)
+            await collection.async_load()
+            created = await collection.async_create_item(item_config)
+            url_path = created.get(CONF_URL_PATH, DASHBOARD_URL_PATH)
+            if url_path not in dashboards:
+                dashboards[url_path] = lovelace_dashboard.LovelaceStorage(
+                    hass, created
+                )
         except Exception as err:
-            LOGGER.warning("Kojelaudan rekisteröinti sivupalkkiin epäonnistui: %s", err)
-            return
+            LOGGER.warning("DashboardsCollection.async_create_item epäonnistui: %r", err)
+            try:
+                storage = lovelace_dashboard.LovelaceStorage(hass, item_config)
+                dashboards[DASHBOARD_URL_PATH] = storage
+                frontend.async_register_built_in_panel(
+                    hass,
+                    component_name="lovelace",
+                    sidebar_title="Joukkoliikenne",
+                    sidebar_icon="mdi:bus-clock",
+                    frontend_url_path=DASHBOARD_URL_PATH,
+                    config={"mode": MODE_STORAGE},
+                    require_admin=False,
+                )
+            except Exception as fallback_err:
+                LOGGER.warning("Vararekisteröinti epäonnistui: %r", fallback_err)
+                return
 
-    config = _build_dashboard_config(hass)
     storage_dash = dashboards.get(DASHBOARD_URL_PATH)
-    if storage_dash and getattr(storage_dash, "mode", None) == MODE_STORAGE:
+    if storage_dash is None:
+        return
+
+    if getattr(storage_dash, "mode", None) == MODE_STORAGE:
         try:
+            await storage_dash.async_load(False)
+            config = _build_dashboard_config(hass)
             await storage_dash.async_save(config)
         except Exception as err:
-            LOGGER.warning("Kojelaudan korttien tallennus epäonnistui: %s", err)
+            LOGGER.warning("Kojelaudan korttien tallennus epäonnistui: %r", err)
 
 
 def _build_dashboard_config(hass: HomeAssistant) -> dict[str, Any]:
-    """Build two-tab Lovelace configuration (Favorites + All Routes & Areas)."""
+    """Build fullscreen map view with floating filter buttons on top + Favorites view."""
     stop_entries = [
         e
         for e in hass.config_entries.async_entries(DOMAIN)
@@ -94,17 +119,20 @@ def _build_dashboard_config(hass: HomeAssistant) -> dict[str, Any]:
             }
         )
 
-    if not stop_cards:
-        stop_cards.append(
+    tab_fullscreen_map = {
+        "title": "Kartta",
+        "path": "kartta",
+        "icon": "mdi:map",
+        "panel": True,
+        "cards": [
             {
-                "type": "markdown",
-                "title": "Pysäkit ja asemat",
-                "content": (
-                    "Lisää pysäkkejä tai juna-asemia kohdasta "
-                    "**Asetukset → Laitteet ja palvelut → Joukkoliikenne → Lisää palvelu**."
-                ),
+                "type": "custom:joukkoliikenne-map-card",
+                "lat": 62.2426,
+                "lon": 25.7473,
+                "zoom": 7,
             }
-        )
+        ],
+    }
 
     tab_favorites = {
         "title": "Suosikit & Pysäkit",
@@ -113,7 +141,7 @@ def _build_dashboard_config(hass: HomeAssistant) -> dict[str, Any]:
         "cards": [
             {
                 "type": "entities",
-                "title": "Suodata kartan busseja ja junia",
+                "title": "Suodata pysäkkiä tai linjaa",
                 "entities": [
                     "select.joukkoliikenne_valitse_pysakki",
                     "select.joukkoliikenne_valitse_linja",
@@ -130,43 +158,6 @@ def _build_dashboard_config(hass: HomeAssistant) -> dict[str, Any]:
         ],
     }
 
-    tab_all_routes = {
-        "title": "Kaikki linjat & Alueet",
-        "path": "kaikki-linjat",
-        "icon": "mdi:map-search",
-        "cards": [
-            {
-                "type": "entities",
-                "title": "Valitse kartalla näytettävät alueet ja kulkuneuvot",
-                "entities": [
-                    "switch.joukkoliikenne_kaikki_alueet_ja_kulkuneuvot",
-                    "switch.joukkoliikenne_kaukojunat",
-                    "switch.joukkoliikenne_lahijunat",
-                    "switch.joukkoliikenne_matkustan_tavarajunalla_nayta_ne2",
-                    "switch.joukkoliikenne_waltti_jyvaskyla",
-                    "switch.joukkoliikenne_waltti_tampere",
-                    "switch.joukkoliikenne_waltti_lahti",
-                    "switch.joukkoliikenne_waltti_joensuu",
-                    "switch.joukkoliikenne_waltti_oulu",
-                ],
-            },
-            {
-                "type": "markdown",
-                "content": (
-                    "² *Tavarajunalla matkustaminen on kiellettyä, mutta jos jostain syystä "
-                    "tykkäät niitä kuvata tms., tämä täppä on sua varten.*"
-                ),
-            },
-            {
-                "type": "map",
-                "title": "Valtakunnallinen ja alueellinen live-kartta",
-                "hours_to_show": 0,
-                "default_zoom": 7,
-                "geo_location_sources": [DOMAIN],
-            },
-        ],
-    }
-
     return {
-        "views": [tab_favorites, tab_all_routes],
+        "views": [tab_fullscreen_map, tab_favorites],
     }

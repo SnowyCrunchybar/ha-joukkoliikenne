@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import uuid
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, Platform
@@ -48,14 +49,48 @@ async def async_migrate_entry(hass: HomeAssistant, config_entry: ConfigEntry) ->
     return True
 
 
+async def _async_register_lovelace_resource(hass: HomeAssistant) -> None:
+    """Register joukkoliikenne-map-card.js as a Lovelace module resource."""
+    url = f"{STATIC_URL_PATH}/joukkoliikenne-map-card.js?v=0.2.4"
+    lovelace_data = hass.data.get("lovelace")
+    resources = getattr(lovelace_data, "resources", None) if lovelace_data else None
+    if resources is not None:
+        if not getattr(resources, "loaded", True):
+            await resources.async_load()
+        existing = [
+            item
+            for item in resources.async_items()
+            if "joukkoliikenne-map-card.js" in item.get("url", "")
+        ]
+        if existing:
+            for item in existing:
+                if item.get("url") != url:
+                    await resources.async_update_item(
+                        item["id"], {"res_type": "module", "url": url}
+                    )
+        else:
+            await resources.async_create_item(
+                {"res_type": "module", "url": url}
+            )
+
+
+async def _async_sync_frontend_and_dashboard(hass: HomeAssistant) -> None:
+    """Register Lovelace resource and create/update dashboard."""
+    try:
+        await _async_register_lovelace_resource(hass)
+    except Exception:
+        pass
+    await async_create_or_update_dashboard(hass)
+
+
 def _schedule_dashboard_sync(hass: HomeAssistant) -> None:
     """Create or update the Lovelace dashboard once HA & Lovelace are fully running."""
     if hass.state is CoreState.running:
-        hass.async_create_task(async_create_or_update_dashboard(hass))
+        hass.async_create_task(_async_sync_frontend_and_dashboard(hass))
     else:
 
         async def _on_ha_started(_event: Event) -> None:
-            await async_create_or_update_dashboard(hass)
+            await _async_sync_frontend_and_dashboard(hass)
 
         hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, _on_ha_started)
 
