@@ -27,6 +27,8 @@ LAYER_SWITCHES = [
     ("waltti_lahti", "Waltti: Lahti (LSL)", "mdi:bus", "joukkoliikenne_waltti_lahti"),
     ("waltti_joensuu", "Waltti: Joensuu (JOJO)", "mdi:bus", "joukkoliikenne_waltti_joensuu"),
     ("waltti_oulu", "Waltti: Oulu (OSL)", "mdi:bus", "joukkoliikenne_waltti_oulu"),
+    ("foli_turku", "Föli (Turku)", "mdi:bus", "joukkoliikenne_foli_turku"),
+    ("hsl_helsinki", "HSL (Helsinki)", "mdi:bus-articulated-end", "joukkoliikenne_hsl_helsinki"),
 ]
 
 

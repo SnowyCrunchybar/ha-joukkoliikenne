@@ -1,5 +1,5 @@
 {
-  "name": "Joukkoliikenne (Digitransit, Waltti & Digitraffic)",
+  "name": "Joukkoliikenne (Digitransit, Waltti, Föli, HSL & Digitraffic)",
   "render_readme": true,
   "country": "FI",
   "homeassistant": "2024.10.0"

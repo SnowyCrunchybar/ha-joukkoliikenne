@@ -8,6 +8,7 @@ class JoukkoliikenneMapCard extends HTMLElement {
     this._selectedCity = "all_cities";
     this._map = null;
     this._markersLayer = null;
+    this._markersById = new Map();
     this._leafletReady = false;
   }
 
@@ -141,13 +142,15 @@ class JoukkoliikenneMapCard extends HTMLElement {
           <button class="filter-pill" data-filter="long_distance">Kaukojunat</button>
           <button class="filter-pill" data-filter="commuter">Lähijunat</button>
           <button class="filter-pill" data-filter="cargo"><img src="/joukkoliikenne_static/cargo.svg" alt=""/>Tavarajunat²</button>
-          <select class="area-select" id="city-select" aria-label="Waltti-alue">
-            <option value="all_cities">Kaikki Waltti-alueet</option>
+          <select class="area-select" id="city-select" aria-label="Alue">
+            <option value="all_cities">Kaikki alueet</option>
             <option value="Jyväskylä">Jyväskylä (Linkki)</option>
             <option value="Tampere">Tampere (Nysse)</option>
             <option value="Lahti">Lahti (LSL)</option>
             <option value="Joensuu">Joensuu (JOJO)</option>
             <option value="Oulu">Oulu (OSL)</option>
+            <option value="Föli">Föli (Turku)</option>
+            <option value="HSL">HSL (Helsinki)</option>
           </select>
           <span class="count-badge" id="vehicle-count">0 ajoneuvoa</span>
         </div>
@@ -171,6 +174,13 @@ class JoukkoliikenneMapCard extends HTMLElement {
     if (citySel) {
       citySel.addEventListener("change", (ev) => {
         this._selectedCity = ev.target.value || "all_cities";
+        if (this._selectedCity === "Föli" && this._map) {
+          this._map.setView([60.4518, 22.2666], 11);
+        } else if (this._selectedCity === "HSL" && this._map) {
+          this._map.setView([60.1699, 24.9384], 11);
+        } else if (this._selectedCity === "Jyväskylä" && this._map) {
+          this._map.setView([62.2426, 25.7473], 11);
+        }
         this._updateMarkers();
       });
     }
@@ -264,8 +274,12 @@ class JoukkoliikenneMapCard extends HTMLElement {
     const category = attrs.category || "";
     const area = attrs.area || "";
 
-    if (mode === "bus" && this._selectedCity !== "all_cities") {
-      if (!area.toLowerCase().includes(this._selectedCity.toLowerCase())) {
+    if (this._selectedCity !== "all_cities") {
+      const cityLower = this._selectedCity.toLowerCase();
+      if (mode === "bus" && !area.toLowerCase().includes(cityLower)) {
+        return false;
+      }
+      if (mode !== "bus" && this._activeFilter === "bus") {
         return false;
       }
     }
@@ -274,7 +288,7 @@ class JoukkoliikenneMapCard extends HTMLElement {
       return mode !== "cargo";
     }
     if (this._activeFilter === "trains") {
-      return mode === "train";
+      return mode === "train" || category === "Commuter" || category === "Long-distance";
     }
     if (this._activeFilter === "bus") {
       return mode === "bus";
@@ -283,7 +297,7 @@ class JoukkoliikenneMapCard extends HTMLElement {
       return mode === "train" && category === "Long-distance";
     }
     if (this._activeFilter === "commuter") {
-      return mode === "train" && category === "Commuter";
+      return category === "Commuter" || (mode === "train" && category === "Commuter");
     }
     if (this._activeFilter === "cargo") {
       return mode === "cargo" || category === "Cargo";
@@ -291,11 +305,21 @@ class JoukkoliikenneMapCard extends HTMLElement {
     return true;
   }
 
+  _makeIcon(pic) {
+    return window.L.divIcon({
+      className: "jk-custom-marker",
+      html: `<img src="${pic}" style="width:28px;height:28px;display:block;filter:drop-shadow(0 2px 4px rgba(0,0,0,0.6));"/>`,
+      iconSize: [28, 28],
+      iconAnchor: [14, 14],
+    });
+  }
+
   _updateMarkers() {
     if (!this._leafletReady || !this._map || !this._markersLayer || !this._hass) return;
-    this._markersLayer.clearLayers();
 
+    const visibleIds = new Set();
     let count = 0;
+
     Object.values(this._hass.states).forEach((st) => {
       if (!st || !st.entity_id) return;
       const isGeo = st.entity_id.startsWith("geo_location.");
@@ -307,24 +331,43 @@ class JoukkoliikenneMapCard extends HTMLElement {
       if (typeof attrs.latitude !== "number" || typeof attrs.longitude !== "number") return;
       if (!this._matchesFilter(attrs)) return;
 
+      const id = st.entity_id;
+      visibleIds.add(id);
       count += 1;
-      const pic = attrs.entity_picture || "/joukkoliikenne_static/bus.svg";
-      const icon = window.L.divIcon({
-        className: "jk-custom-marker",
-        html: `<img src="${pic}" style="width:28px;height:28px;display:block;filter:drop-shadow(0 2px 4px rgba(0,0,0,0.6));"/>`,
-        iconSize: [28, 28],
-        iconAnchor: [14, 14],
-      });
 
-      const title = st.attributes.friendly_name || st.entity_id;
+      const pic = attrs.entity_picture || "/joukkoliikenne_static/bus.svg";
+      const title = st.attributes.friendly_name || id;
       const speedText = attrs.speed_kmh != null ? `${attrs.speed_kmh} km/h` : "";
       const areaText = attrs.area || "";
       const popupHtml = `<strong>${title}</strong><br/>${areaText}${speedText ? " • " + speedText : ""}`;
 
-      window.L.marker([attrs.latitude, attrs.longitude], { icon })
-        .bindPopup(popupHtml)
-        .addTo(this._markersLayer);
+      const existing = this._markersById.get(id);
+      if (existing) {
+        existing.marker.setLatLng([attrs.latitude, attrs.longitude]);
+        if (existing.pic !== pic) {
+          existing.marker.setIcon(this._makeIcon(pic));
+          existing.pic = pic;
+        }
+        if (existing.popupHtml !== popupHtml) {
+          existing.marker.setPopupContent(popupHtml);
+          existing.popupHtml = popupHtml;
+        }
+      } else {
+        const marker = window.L.marker([attrs.latitude, attrs.longitude], {
+          icon: this._makeIcon(pic),
+        })
+          .bindPopup(popupHtml)
+          .addTo(this._markersLayer);
+        this._markersById.set(id, { marker, pic, popupHtml });
+      }
     });
+
+    for (const [id, entry] of this._markersById.entries()) {
+      if (!visibleIds.has(id)) {
+        this._markersLayer.removeLayer(entry.marker);
+        this._markersById.delete(id);
+      }
+    }
 
     const badge = this.shadowRoot.getElementById("vehicle-count");
     if (badge) {

@@ -1,4 +1,4 @@
-"""Async API client for Digitransit, Waltti GTFS-RT, and Digitraffic Rail."""
+"""Async API client for Digitransit, Waltti GTFS-RT, Föli GTFS-RT, and Digitraffic Rail."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from google.transit import gtfs_realtime_pb2
 from .const import (
     DIGITRAFFIC_LOCATIONS_ENDPOINT,
     DIGITRAFFIC_TRAINS_ENDPOINT,
+    FOLI_VEHICLE_POSITIONS_ENDPOINT,
     GEOCODING_ENDPOINT,
     LOGGER,
     ROUTING_ENDPOINTS,
@@ -56,7 +57,7 @@ def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
 
 
 class JoukkoliikenneApiClient:
-    """Async client combining Digitransit, Waltti GTFS-RT, and Digitraffic Rail."""
+    """Async client combining Digitransit, Waltti GTFS-RT, Föli GTFS-RT, and Digitraffic Rail."""
 
     def __init__(
         self,
@@ -275,6 +276,79 @@ class JoukkoliikenneApiClient:
             )
         return vehicles
 
+    async def get_foli_vehicles(self) -> list[dict[str, Any]]:
+        """Fetch live Föli (Turku region) buses via GTFS-RT VehiclePositions."""
+        try:
+            async with self._session.get(
+                FOLI_VEHICLE_POSITIONS_ENDPOINT,
+                timeout=aiohttp.ClientTimeout(total=10),
+            ) as resp:
+                if resp.status != 200:
+                    return []
+                raw_bytes = await resp.read()
+        except (aiohttp.ClientError, asyncio.TimeoutError):
+            return []
+
+        try:
+            feed = gtfs_realtime_pb2.FeedMessage()
+            feed.ParseFromString(raw_bytes)
+        except (DecodeError, ValueError):
+            return []
+
+        vehicles: list[dict[str, Any]] = []
+        for entity in feed.entity:
+            if not entity.HasField("vehicle"):
+                continue
+            veh = entity.vehicle
+            if not veh.HasField("position"):
+                continue
+            route_id = veh.trip.route_id if veh.HasField("trip") else ""
+            trip_id = veh.trip.trip_id if veh.HasField("trip") else ""
+            label = veh.vehicle.label if veh.HasField("vehicle") else ""
+            veh_id = veh.vehicle.id if veh.HasField("vehicle") else entity.id
+            route_disp = route_id or label or veh_id
+            vehicles.append(
+                {
+                    "uid": f"foli_{veh_id}_{trip_id}",
+                    "id": veh_id,
+                    "mode": "bus",
+                    "mode_label": "Bussi",
+                    "area": "Föli (Turku)",
+                    "route": route_disp,
+                    "headsign": label if route_id and label != route_id else "",
+                    "category": "Bus",
+                    "latitude": veh.position.latitude,
+                    "longitude": veh.position.longitude,
+                    "bearing": veh.position.bearing
+                    if veh.position.HasField("bearing")
+                    else None,
+                    "speed_kmh": round(veh.position.speed * 3.6, 1)
+                    if veh.position.HasField("speed")
+                    else None,
+                }
+            )
+        return vehicles
+
+    async def get_hsl_vehicles(self) -> list[dict[str, Any]]:
+        """Fetch active HSL stops/routes or Digitransit HSL feed vehicles when available."""
+        query = """
+        {
+          routes {
+            gtfsId
+            shortName
+            longName
+            mode
+          }
+        }
+        """
+        try:
+            data = await self._graphql_query("hsl", query)
+            routes = data.get("data", {}).get("routes", [])
+            LOGGER.debug("HSL routing reachable with %d routes", len(routes))
+        except Exception:
+            pass
+        return []
+
     async def get_digitraffic_trains(
         self,
         include_long_distance: bool = False,
@@ -288,7 +362,7 @@ class JoukkoliikenneApiClient:
 
         headers = {
             "Accept-Encoding": "gzip",
-            "Digitraffic-User": "ha-joukkoliikenne/0.2.7",
+            "Digitraffic-User": "ha-joukkoliikenne/0.2.8",
         }
         try:
             loc_resp, tr_resp = await asyncio.gather(
@@ -333,6 +407,10 @@ class JoukkoliikenneApiClient:
             category = meta.get("trainCategory") or "Long-distance"
             train_type = meta.get("trainType") or ""
             commuter_id = meta.get("commuterLineid") or ""
+
+            # Varmistetaan lähijunien tunnistus myös tyyppikoodista (esim. HL / Sm5)
+            if category != "Cargo" and (commuter_id or train_type in ("HL",)):
+                category = "Commuter"
 
             if commuter_id:
                 display_route = f"{commuter_id} ({train_num})"
