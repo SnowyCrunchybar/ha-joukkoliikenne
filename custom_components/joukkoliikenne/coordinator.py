@@ -41,6 +41,19 @@ from .const import (
 )
 
 
+def _format_delay_status(delay_seconds: int | None, is_realtime: bool) -> tuple[int, str]:
+    """Return delay in minutes and human-readable status label."""
+    sec = int(delay_seconds or 0)
+    mins = round(sec / 60)
+    if not is_realtime:
+        return mins, "Aikataulu"
+    if mins > 0:
+        return mins, f"+{mins} min myöhässä"
+    if mins < 0:
+        return mins, f"{mins} min etuajassa"
+    return 0, "Aikataulussa"
+
+
 class StopUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     """Coordinator fetching stop schedules and filtering departures."""
 
@@ -110,6 +123,9 @@ class StopUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             trip_gtfs_id = item.get("trip", {}).get("gtfsId", "")
             route_gtfs_id = route_info.get("gtfsId", "")
             headsign = item.get("headsign", "")
+            is_realtime = bool(item.get("realtime", False))
+            delay_sec = int(item.get("departureDelay", 0) or 0)
+            delay_min, status_text = _format_delay_status(delay_sec, is_realtime)
 
             if short_name != "?":
                 discovered_routes.add(short_name)
@@ -128,8 +144,10 @@ class StopUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     "minutes": minutes_until,
                     "realtime_departure": rt_dt.strftime("%H:%M"),
                     "scheduled_departure": sched_dt.strftime("%H:%M"),
-                    "delay_seconds": item.get("departureDelay", 0),
-                    "realtime": item.get("realtime", False),
+                    "delay_seconds": delay_sec,
+                    "delay_minutes": delay_min,
+                    "status_text": status_text,
+                    "realtime": is_realtime,
                     "realtime_state": item.get("realtimeState", "SCHEDULED"),
                     "trip_id": trip_gtfs_id,
                     "route_id": route_gtfs_id,

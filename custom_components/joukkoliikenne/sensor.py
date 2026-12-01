@@ -62,17 +62,21 @@ class JoukkoliikenneStopSensor(CoordinatorEntity[StopUpdateCoordinator], SensorE
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        """Return upcoming departures and compact summary."""
+        """Return upcoming departures, scheduled time, and delay status."""
         departures = (self.coordinator.data or {}).get("departures", [])
+        first = departures[0] if departures else {}
         compact = ", ".join(
-            f"{d['realtime_departure']} {d['route']} ({d['headsign']})"
+            f"{d['realtime_departure']} ({d['scheduled_departure']}) {d['route']} [{d['status_text']}]"
             for d in departures[:4]
         )
         return {
             "stop_name": (self.coordinator.data or {}).get("stop_name"),
-            "next_route": departures[0]["route"] if departures else None,
-            "next_headsign": departures[0]["headsign"] if departures else None,
-            "next_time": departures[0]["realtime_departure"] if departures else None,
+            "next_route": first.get("route"),
+            "next_headsign": first.get("headsign"),
+            "next_time": first.get("realtime_departure"),
+            "scheduled_time": first.get("scheduled_departure"),
+            "delay_minutes": first.get("delay_minutes", 0),
+            "delay_status": first.get("status_text", "Aikataulussa"),
             "compact_departures": compact,
             "departures": departures,
         }
