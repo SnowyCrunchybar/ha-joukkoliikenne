@@ -119,9 +119,12 @@ class JoukkoliikenneGeoEvent(GeolocationEvent):
     def extra_state_attributes(self) -> dict[str, Any]:
         return {
             "area": self._veh.get("area"),
-            "mode": self._veh.get("mode_label"),
+            "mode": self._veh.get("mode"),
+            "mode_label": self._veh.get("mode_label"),
+            "category": self._veh.get("category"),
             "route": self._veh.get("route"),
             "headsign": self._veh.get("headsign"),
             "speed_kmh": self._veh.get("speed_kmh"),
             "bearing": self._veh.get("bearing"),
+            "entity_picture": self.entity_picture,
         }

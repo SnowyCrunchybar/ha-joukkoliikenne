@@ -119,11 +119,12 @@ class JoukkoliikenneFavoriteTracker(
         return {
             "area": self._vehicle.get("area"),
             "mode": self._vehicle.get("mode_label"),
+            "category": self._vehicle.get("category"),
             "route": self._vehicle.get("route"),
             "headsign": self._vehicle.get("headsign"),
             "stops": self._vehicle.get("stops"),
             "distance_km": self._vehicle.get("distance_km"),
             "speed_kmh": self._vehicle.get("speed_kmh"),
             "bearing": self._vehicle.get("bearing"),
-            "license_plate": self._vehicle.get("license_plate"),
+            "entity_picture": self.entity_picture,
         }
