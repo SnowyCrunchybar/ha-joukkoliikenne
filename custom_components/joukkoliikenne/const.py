@@ -7,7 +7,7 @@ LOGGER: Logger = getLogger(__package__)
 
 DOMAIN = "joukkoliikenne"
 NAME = "Joukkoliikenne"
-ATTRIBUTION = "Data: Digitransit, Waltti Open Data & Fintraffic Digitraffic"
+ATTRIBUTION = "Data: Digitransit, Waltti Open Data, Föli & Fintraffic Digitraffic"
 
 STATIC_URL_PATH = "/joukkoliikenne_static"
 DASHBOARD_URL_PATH = "joukkoliikenne-kartta"
@@ -46,6 +46,7 @@ ROUTING_ENDPOINTS = {
 GEOCODING_ENDPOINT = "https://api.digitransit.fi/geocoding/v1/search"
 DIGITRAFFIC_LOCATIONS_ENDPOINT = "https://rata.digitraffic.fi/api/v1/train-locations/latest/"
 DIGITRAFFIC_TRAINS_ENDPOINT = "https://rata.digitraffic.fi/api/v1/trains/latest/"
+FOLI_VEHICLE_POSITIONS_ENDPOINT = "https://data.foli.fi/gtfs-rt/vehiclepositions"
 
 WALTTI_CITIES = {
     "jyvaskyla": "Jyväskylä (Linkki)",

@@ -199,6 +199,8 @@ class GlobalHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "waltti_lahti": False,
             "waltti_joensuu": False,
             "waltti_oulu": False,
+            "foli_turku": True,
+            "hsl_helsinki": True,
             "all_areas": False,
         }
         self.selected_stop_filter: str = "Kaikki pysäkit"
@@ -311,6 +313,14 @@ class GlobalHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             tasks.append(self.client.get_waltti_vehicles(city))
             task_tags.append(("waltti", city))
 
+        if all_on or self.layer_toggles.get("foli_turku", True):
+            tasks.append(self.client.get_foli_vehicles())
+            task_tags.append(("foli", "foli_turku"))
+
+        if all_on or self.layer_toggles.get("hsl_helsinki", True):
+            tasks.append(self.client.get_hsl_vehicles())
+            task_tags.append(("hsl", "hsl_helsinki"))
+
         results = await asyncio.gather(*tasks, return_exceptions=True)
 
         favorite_vehicles: list[dict[str, Any]] = []
@@ -390,6 +400,13 @@ class GlobalHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
                     if city_layer_enabled:
                         global_vehicles[veh["uid"]] = veh
+
+            elif source_type == "foli":
+                for veh in res:
+                    r_disp = veh.get("route", "")
+                    hs = veh.get("headsign", "")
+                    veh["display_title"] = f"Bussi {r_disp} — {hs}".strip(" —")
+                    global_vehicles[veh["uid"]] = veh
 
         if ref_lat is not None and ref_lon is not None:
             for v in favorite_vehicles:
