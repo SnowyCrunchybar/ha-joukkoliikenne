@@ -10,7 +10,7 @@ NAME = "Joukkoliikenne"
 ATTRIBUTION = "Data: Digitransit, Waltti Open Data & Fintraffic Digitraffic"
 
 STATIC_URL_PATH = "/joukkoliikenne_static"
-DASHBOARD_URL_PATH = "joukkoliikenne"
+DASHBOARD_URL_PATH = "joukkoliikenne-kartta"
 
 ENTRY_TYPE_ACCOUNT = "account"
 ENTRY_TYPE_STOP = "stop"

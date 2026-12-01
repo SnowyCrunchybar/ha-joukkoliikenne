@@ -81,12 +81,11 @@ class JoukkoliikenneApiClient:
 
     async def validate_api_key(self, region: str = "finland") -> dict[str, str]:
         """Validate Digitransit API key and return available feeds for a region."""
-        query = "{ feeds { feedId publisher { name } } }"
+        query = "{ feeds { feedId } }"
         data = await self._graphql_query(region, query)
         feeds = data.get("data", {}).get("feeds", [])
         return {
-            feed["feedId"]: feed.get("publisher", {}).get("name", feed["feedId"])
-            for feed in feeds
+            feed["feedId"]: feed["feedId"] for feed in feeds if "feedId" in feed
         }
 
     async def search_stops(
@@ -95,10 +94,10 @@ class JoukkoliikenneApiClient:
         region: str = "finland",
         feed_id: str | None = None,
     ) -> dict[str, dict[str, Any]]:
-        """Search stops using Digitransit Geocoding API and return clean labels + coordinates."""
+        """Search stops using Digitransit Geocoding API and return valid GTFS stops/stations."""
         params: dict[str, Any] = {
             "layers": "stop,station",
-            "size": 12,
+            "size": 20,
             "text": search_term,
             "lang": self._lang,
         }
@@ -126,10 +125,16 @@ class JoukkoliikenneApiClient:
         results: dict[str, dict[str, Any]] = {}
         for feat in payload.get("features", []):
             props = feat.get("properties", {})
+            raw_id = props.get("id", "")
+            if not raw_id.startswith("GTFS:"):
+                continue
+
+            gtfs_id = raw_id.replace("GTFS:", "", 1).split("#")[0]
+            if gtfs_id.startswith(("way:", "node:", "relation:")):
+                continue
+
             geom = feat.get("geometry", {})
             coords = geom.get("coordinates") or [None, None]
-            raw_id = props.get("id", "")
-            gtfs_id = raw_id.replace("GTFS:", "").split("#")[0]
             full_label = props.get("label", gtfs_id)
             short_name = clean_stop_name(props.get("name") or full_label)
             gtfs_meta = (props.get("addendum") or {}).get("GTFS") or {}
@@ -307,7 +312,7 @@ class JoukkoliikenneApiClient:
         headers = {
             "Content-Type": "application/json",
             "Accept-Encoding": "gzip",
-            "Digitraffic-User": "ha-joukkoliikenne/0.2.2",
+            "Digitraffic-User": "ha-joukkoliikenne/0.2.3",
         }
         try:
             async with self._session.post(

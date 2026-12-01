@@ -5,8 +5,8 @@ from __future__ import annotations
 import os
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, Platform
+from homeassistant.core import CoreState, Event, HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import JoukkoliikenneApiClient
@@ -48,6 +48,18 @@ async def async_migrate_entry(hass: HomeAssistant, config_entry: ConfigEntry) ->
     return True
 
 
+def _schedule_dashboard_sync(hass: HomeAssistant) -> None:
+    """Create or update the Lovelace dashboard once HA & Lovelace are fully running."""
+    if hass.state is CoreState.running:
+        hass.async_create_task(async_create_or_update_dashboard(hass))
+    else:
+
+        async def _on_ha_started(_event: Event) -> None:
+            await async_create_or_update_dashboard(hass)
+
+        hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, _on_ha_started)
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up Joukkoliikenne from a config entry."""
     hass.data.setdefault(DOMAIN, {})
@@ -79,7 +91,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await hass.config_entries.async_forward_entry_setups(entry, ACCOUNT_PLATFORMS)
 
         if entry.data.get(CONF_CREATE_DASHBOARD, True):
-            await async_create_or_update_dashboard(hass)
+            _schedule_dashboard_sync(hass)
         return True
 
     account_entry = get_account_entry(hass)
@@ -103,7 +115,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await hass.config_entries.async_forward_entry_setups(entry, STOP_PLATFORMS)
 
     if account_entry and account_entry.data.get(CONF_CREATE_DASHBOARD, True):
-        await async_create_or_update_dashboard(hass)
+        _schedule_dashboard_sync(hass)
 
     return True
 
