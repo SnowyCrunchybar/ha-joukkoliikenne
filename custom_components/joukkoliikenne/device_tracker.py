@@ -80,7 +80,7 @@ class JoukkoliikenneFavoriteTracker(
 
     @property
     def entity_picture(self) -> str | None:
-        """Return custom SVG map pin for bus, train, cargo, tram, subway, or ferry."""
+        """Return custom SVG map pin for vehicle mode."""
         if not self._vehicle:
             return None
         mode = self._vehicle.get("mode", "bus")
@@ -118,7 +118,8 @@ class JoukkoliikenneFavoriteTracker(
             return {}
         return {
             "area": self._vehicle.get("area"),
-            "mode": self._vehicle.get("mode_label"),
+            "mode": self._vehicle.get("mode"),
+            "mode_label": self._vehicle.get("mode_label"),
             "category": self._vehicle.get("category"),
             "route": self._vehicle.get("route"),
             "headsign": self._vehicle.get("headsign"),

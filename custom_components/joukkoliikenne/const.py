@@ -47,6 +47,7 @@ GEOCODING_ENDPOINT = "https://api.digitransit.fi/geocoding/v1/search"
 DIGITRAFFIC_LOCATIONS_ENDPOINT = "https://rata.digitraffic.fi/api/v1/train-locations/latest/"
 DIGITRAFFIC_TRAINS_ENDPOINT = "https://rata.digitraffic.fi/api/v1/trains/latest/"
 FOLI_VEHICLE_POSITIONS_ENDPOINT = "https://data.foli.fi/gtfs-rt/vehiclepositions"
+HSL_VEHICLE_POSITIONS_ENDPOINT = "https://api.digitransit.fi/realtime/vehicle-positions/v1/hsl"
 
 WALTTI_CITIES = {
     "jyvaskyla": "Jyväskylä (Linkki)",
