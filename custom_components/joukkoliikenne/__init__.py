@@ -41,6 +41,13 @@ def get_account_entry(hass: HomeAssistant) -> ConfigEntry | None:
     return None
 
 
+async def async_migrate_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> bool:
+    """Migrate v1 config entries to v2 seamlessly."""
+    if config_entry.version == 1:
+        hass.config_entries.async_update_entry(config_entry, version=2)
+    return True
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up Joukkoliikenne from a config entry."""
     hass.data.setdefault(DOMAIN, {})

@@ -72,32 +72,25 @@ def _build_dashboard_config(hass: HomeAssistant) -> dict[str, Any]:
     stop_cards: list[dict[str, Any]] = []
     for entry in stop_entries:
         short_title = clean_stop_name(entry.title)
+        safe_title = short_title.replace("'", "\\'")
+        content_tpl = (
+            "{% set s = states.sensor | selectattr('attributes.departures', 'defined') "
+            f"| selectattr('name', 'search', '{safe_title}') | list | first | default(none) %}}\n"
+            "{% if s and s.attributes.departures %}\n"
+            "| Linja | Määränpää | Lähtee | Min |\n"
+            "| :--- | :--- | :--- | :--- |\n"
+            "{% for d in s.attributes.departures %}\n"
+            "| **{{ d.route }}** | {{ d.headsign }} | {{ d.realtime_departure }} | {{ d.minutes }} min |\n"
+            "{% endfor %}\n"
+            "{% else %}\n"
+            "Ei tulevia lähtöjä seuraavan 12 tunnin aikana.\n"
+            "{% endif %}"
+        )
         stop_cards.append(
             {
                 "type": "markdown",
                 "title": f"🚏 {short_title}",
-                "content": (
-                    "{% set s = states.sensor | selectattr('attributes.departures', 'defined') "
-                    f"| selectattr('name', 'search', '{short_title}') | list | first | default(none) %}}
-"
-                    "{% if s and s.attributes.departures %}
-"
-                    "| Linja | Määränpää | Lähtee | Min |
-"
-                    "| :--- | :--- | :--- | :--- |
-"
-                    "{% for d in s.attributes.departures %}
-"
-                    "| **{{ d.route }}** | {{ d.headsign }} | {{ d.realtime_departure }} | {{ d.minutes }} min |
-"
-                    "{% endfor %}
-"
-                    "{% else %}
-"
-                    "Ei tulevia lähtöjä seuraavan 12 tunnin aikana.
-"
-                    "{% endif %}"
-                ),
+                "content": content_tpl,
             }
         )
 
@@ -106,7 +99,10 @@ def _build_dashboard_config(hass: HomeAssistant) -> dict[str, Any]:
             {
                 "type": "markdown",
                 "title": "Pysäkit ja asemat",
-                "content": "Lisää pysäkkejä tai juna-asemia kohdasta **Asetukset → Laitteet ja palvelut → Joukkoliikenne → Lisää palvelu**.",
+                "content": (
+                    "Lisää pysäkkejä tai juna-asemia kohdasta "
+                    "**Asetukset → Laitteet ja palvelut → Joukkoliikenne → Lisää palvelu**."
+                ),
             }
         )
 
@@ -156,7 +152,10 @@ def _build_dashboard_config(hass: HomeAssistant) -> dict[str, Any]:
             },
             {
                 "type": "markdown",
-                "content": "² *Tavarajunalla matkustaminen on kiellettyä, mutta jos jostain syystä tykkäät niitä kuvata tms., tämä täppä on sua varten.*",
+                "content": (
+                    "² *Tavarajunalla matkustaminen on kiellettyä, mutta jos jostain syystä "
+                    "tykkäät niitä kuvata tms., tämä täppä on sua varten.*"
+                ),
             },
             {
                 "type": "map",

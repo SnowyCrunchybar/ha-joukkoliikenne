@@ -30,7 +30,6 @@ def clean_stop_name(raw_name: str) -> str:
     """Strip redundant city suffix (e.g. 'Tikantori 2, Jyväskylä' -> 'Tikantori 2')."""
     if not raw_name:
         return raw_name
-    # Erotetaan mahdollinen suluissa oleva pysäkkikoodi talteen, esim. "Tikantori 2, Jyväskylä (1234)"
     code_suffix = ""
     base = raw_name
     if base.endswith(")") and " (" in base:
@@ -308,7 +307,7 @@ class JoukkoliikenneApiClient:
         headers = {
             "Content-Type": "application/json",
             "Accept-Encoding": "gzip",
-            "Digitraffic-User": "ha-joukkoliikenne/0.2.1",
+            "Digitraffic-User": "ha-joukkoliikenne/0.2.2",
         }
         try:
             async with self._session.post(

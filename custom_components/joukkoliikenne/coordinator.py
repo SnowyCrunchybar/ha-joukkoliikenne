@@ -240,7 +240,6 @@ class GlobalHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if not entry.data.get(CONF_TRACK_VEHICLES, True):
                 continue
 
-            # Jos käyttäjä on valinnut tietyn pysäkin pudotusvalikosta, suodatetaan sen mukaan
             if stop_filter != "Kaikki pysäkit" and clean_title != stop_filter:
                 continue
 
