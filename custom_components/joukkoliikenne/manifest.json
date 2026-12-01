@@ -1,0 +1,14 @@
+{
+  "domain": "joukkoliikenne",
+  "name": "Joukkoliikenne",
+  "codeowners": ["@SnowyCrunchybar"],
+  "config_flow": true,
+  "documentation": "https://github.com/SnowyCrunchybar/ha-joukkoliikenne",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/SnowyCrunchybar/ha-joukkoliikenne/issues",
+  "requirements": [
+    "gtfs-realtime-bindings>=1.0.0"
+  ],
+  "version": "0.1.0"
+}
