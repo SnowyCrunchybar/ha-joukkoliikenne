@@ -1,21 +1,67 @@
 {
   "config": {
     "step": {
-      "user": {
-        "title": "Connect a GTFS-RT feed",
-        "description": "Enter the URL of a GTFS-Realtime feed that provides vehicle positions.",
+      "account": {
+        "title": "Phase 1: API Keys and Transit Region",
+        "description": "Enter your API keys once. After saving, you can add stops directly without re-entering credentials.",
         "data": {
-          "feed_url": "GTFS-RT feed URL",
-          "api_key": "Digitransit subscription key (optional)"
+          "api_key": "Digitransit API key (required)",
+          "region": "Transit region",
+          "waltti_city": "Waltti city (for live bus map tracking)",
+          "waltti_client_id": "Waltti Client ID (optional, map tracking)",
+          "waltti_client_secret": "Waltti Client Secret (optional, map tracking)",
+          "lang": "Language"
+        }
+      },
+      "search_stop": {
+        "title": "Search for a stop",
+        "data": {
+          "feed_id": "Transit operator / feed (optional)",
+          "search_term": "Stop name or stop code"
+        }
+      },
+      "select_stop": {
+        "title": "Stop settings",
+        "data": {
+          "stop_id": "Select stop",
+          "departures_count": "Number of departures to display",
+          "route_filter": "Route filter (comma-separated, e.g. 27, 14 — empty = all)",
+          "walk_time": "Walking time to stop (minutes)",
+          "track_vehicles": "Show buses for these routes on the map (GTFS-RT)"
         }
       }
     },
     "error": {
-      "invalid_url": "Enter an HTTP or HTTPS URL.",
-      "cannot_connect": "Unable to connect to or read the feed."
+      "invalid_auth": "Digitransit API key was rejected.",
+      "cannot_connect": "Failed to connect to the Digitransit API.",
+      "no_stops_found": "No stops found matching your search."
     },
     "abort": {
-      "already_configured": "This feed is already configured."
+      "account_invalid_auth": "The saved Digitransit API key is no longer valid. Update it via Configure on 'API-avaimet ja asetukset'.",
+      "cannot_connect": "Failed to connect to the Digitransit API."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Configure settings",
+        "data": {
+          "api_key": "Digitransit API key",
+          "region": "Transit region",
+          "waltti_city": "Waltti city",
+          "waltti_client_id": "Waltti Client ID",
+          "waltti_client_secret": "Waltti Client Secret",
+          "lang": "Language",
+          "departures_count": "Number of departures to display",
+          "route_filter": "Route filter (e.g. 27, 14)",
+          "walk_time": "Walking time to stop (minutes)",
+          "track_vehicles": "Show buses on the map"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Digitransit API key was rejected.",
+      "cannot_connect": "Failed to connect to the Digitransit API."
     }
   }
 }

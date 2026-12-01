@@ -1,7 +1,9 @@
 {
   "domain": "joukkoliikenne",
   "name": "Joukkoliikenne",
-  "codeowners": ["@SnowyCrunchybar"],
+  "codeowners": [
+    "@SnowyCrunchybar"
+  ],
   "config_flow": true,
   "documentation": "https://github.com/SnowyCrunchybar/ha-joukkoliikenne",
   "integration_type": "service",

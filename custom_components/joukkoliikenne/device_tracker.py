@@ -1,74 +1,99 @@
-"""Vehicle trackers for Joukkoliikenne."""
+"""Device tracker platform for live bus/tram positions on the map."""
 
 from __future__ import annotations
 
-from homeassistant.components.device_tracker import SourceType
-from homeassistant.components.device_tracker import TrackerEntity
+from typing import Any
+from homeassistant.components.device_tracker import SourceType, TrackerEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN
-from .coordinator import JoukkoliikenneCoordinator
+from .const import ATTRIBUTION, CONF_ENTRY_TYPE, DOMAIN, ENTRY_TYPE_ACCOUNT
+from .coordinator import VehicleUpdateCoordinator
+
+MAX_TRACKED_VEHICLES = 5
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: ConfigEntry, async_add_entities
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Set up trackers for each vehicle in the feed."""
-    coordinator: JoukkoliikenneCoordinator = hass.data[DOMAIN][entry.entry_id]
-    known_vehicles = set()
+    """Set up live vehicle device trackers."""
+    if entry.data.get(CONF_ENTRY_TYPE) == ENTRY_TYPE_ACCOUNT:
+        return
+    coordinator: VehicleUpdateCoordinator | None = hass.data[DOMAIN][entry.entry_id][
+        "vehicles"
+    ]
+    if coordinator is None:
+        return
 
-    def add_new_vehicles() -> None:
-        entities = []
-        for vehicle_id in coordinator.data:
-            if vehicle_id in known_vehicles:
-                continue
-            known_vehicles.add(vehicle_id)
-            entities.append(
-                JoukkoliikenneVehicleTracker(coordinator, entry.entry_id, vehicle_id)
-            )
-        if entities:
-            async_add_entities(entities)
-
-    entry.async_on_unload(coordinator.async_add_listener(add_new_vehicles))
-    add_new_vehicles()
+    async_add_entities(
+        [
+            JoukkoliikenneVehicleTracker(coordinator, entry, idx)
+            for idx in range(MAX_TRACKED_VEHICLES)
+        ]
+    )
 
 
 class JoukkoliikenneVehicleTracker(
-    CoordinatorEntity[JoukkoliikenneCoordinator], TrackerEntity
+    CoordinatorEntity[VehicleUpdateCoordinator], TrackerEntity
 ):
-    """Track one vehicle reported by the GTFS-Realtime feed."""
+    """Tracker entity displaying a live vehicle on the Home Assistant map."""
 
-    _attr_has_entity_name = True
-    _attr_source_type = SourceType.GPS
+    _attr_attribution = ATTRIBUTION
+    _attr_icon = "mdi:bus-marker"
 
     def __init__(
-        self, coordinator: JoukkoliikenneCoordinator, entry_id: str, vehicle_id: str
+        self,
+        coordinator: VehicleUpdateCoordinator,
+        entry: ConfigEntry,
+        slot_index: int,
     ) -> None:
+        """Initialize vehicle slot tracker."""
         super().__init__(coordinator)
-        self._vehicle_id = vehicle_id
-        self._attr_unique_id = f"{entry_id}_{vehicle_id}"
-        self._attr_name = vehicle_id
+        self._slot = slot_index
+        self._attr_unique_id = f"{entry.entry_id}_vehicle_{slot_index + 1}"
+        self._attr_name = f"{entry.title} auto {slot_index + 1}"
+
+    @property
+    def _vehicle(self) -> dict[str, Any] | None:
+        vehicles = self.coordinator.data or []
+        if self._slot < len(vehicles):
+            return vehicles[self._slot]
+        return None
+
+    @property
+    def available(self) -> bool:
+        """Entity is available only when an active vehicle occupies this slot."""
+        return super().available and self._vehicle is not None
+
+    @property
+    def source_type(self) -> SourceType:
+        """Return GPS source type."""
+        return SourceType.GPS
 
     @property
     def latitude(self) -> float | None:
-        """Return the latest vehicle latitude."""
-        vehicle = self.coordinator.data.get(self._vehicle_id)
-        return vehicle["latitude"] if vehicle else None
+        """Return latitude of the vehicle."""
+        return self._vehicle["latitude"] if self._vehicle else None
 
     @property
     def longitude(self) -> float | None:
-        """Return the latest vehicle longitude."""
-        vehicle = self.coordinator.data.get(self._vehicle_id)
-        return vehicle["longitude"] if vehicle else None
+        """Return longitude of the vehicle."""
+        return self._vehicle["longitude"] if self._vehicle else None
 
     @property
-    def extra_state_attributes(self) -> dict[str, str | float | None]:
-        """Expose route and movement details."""
-        vehicle = self.coordinator.data.get(self._vehicle_id, {})
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return speed, heading, route, and vehicle ID."""
+        if not self._vehicle:
+            return {}
         return {
-            "route_id": vehicle.get("route_id"),
-            "bearing": vehicle.get("bearing"),
-            "speed": vehicle.get("speed"),
+            "route_id": self._vehicle.get("route_id"),
+            "trip_id": self._vehicle.get("trip_id"),
+            "headsign": self._vehicle.get("headsign"),
+            "license_plate": self._vehicle.get("license_plate"),
+            "speed_kmh": self._vehicle.get("speed_kmh"),
+            "bearing": self._vehicle.get("bearing"),
         }

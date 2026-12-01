@@ -292,7 +292,6 @@ class AccountOptionsFlow(config_entries.OptionsFlow):
                 self.hass.config_entries.async_update_entry(
                     self.config_entry, data=updated_data
                 )
-                # Ladataan kaikki pysäkit uudelleen uusilla avaimilla
                 for entry in self.hass.config_entries.async_entries(DOMAIN):
                     if entry.data.get(CONF_ENTRY_TYPE) == ENTRY_TYPE_STOP:
                         await self.hass.config_entries.async_reload(entry.entry_id)

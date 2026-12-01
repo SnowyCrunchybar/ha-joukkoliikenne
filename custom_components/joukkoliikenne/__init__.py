@@ -37,12 +37,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up Joukkoliikenne from a config entry."""
     hass.data.setdefault(DOMAIN, {})
 
-    # Vaihe 1: Tili-merkintä säilöö API-avaimet eikä luo sensoreita
     if entry.data.get(CONF_ENTRY_TYPE) == ENTRY_TYPE_ACCOUNT:
         hass.data[DOMAIN][entry.entry_id] = {"type": ENTRY_TYPE_ACCOUNT}
         return True
 
-    # Vaihe 2: Pysäkkimerkintä lukee ajantasaiset avaimet aina tilimerkinnästä
     account_entry = get_account_entry(hass)
     creds = account_entry.data if account_entry else entry.data
 

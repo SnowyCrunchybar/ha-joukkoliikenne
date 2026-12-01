@@ -1,5 +1,5 @@
 {
-  "name": "Joukkoliikenne (Digitransit & GTFS-RT)",
+  "name": "Joukkoliikenne (Digitransit & Waltti GTFS-RT)",
   "render_readme": true,
   "country": "FI",
   "homeassistant": "2024.10.0"
