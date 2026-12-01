@@ -193,7 +193,6 @@ class GlobalHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.layer_toggles: dict[str, bool] = {
             "long_distance_trains": True,
             "commuter_trains": True,
-            "cargo_trains": False,
             "waltti_jyvaskyla": True,
             "waltti_tampere": False,
             "waltti_lahti": False,
@@ -232,7 +231,7 @@ class GlobalHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return routes
 
     async def _async_update_data(self) -> dict[str, Any]:
-        """Fetch favorite vehicles and enabled regional layers in parallel."""
+        """Fetch trains, Waltti, Föli, and HSL vehicles."""
         fav_set = {r.upper() for r in self.favorite_routes}
         stop_filter = self.selected_stop_filter
         route_filter = self.selected_route_filter.upper()
@@ -280,9 +279,8 @@ class GlobalHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 ref_lon = sdata["lon"]
 
         all_on = self.layer_toggles.get("all_areas", False)
-        want_long = all_on or self.layer_toggles.get("long_distance_trains", False)
-        want_commuter = all_on or self.layer_toggles.get("commuter_trains", False)
-        want_cargo = all_on or self.layer_toggles.get("cargo_trains", False)
+        want_long = all_on or self.layer_toggles.get("long_distance_trains", True)
+        want_commuter = all_on or self.layer_toggles.get("commuter_trains", True)
 
         active_waltti_cities: set[str] = set()
         default_city = self.account_entry.data.get(CONF_WALTTI_CITY)
@@ -295,19 +293,15 @@ class GlobalHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         tasks = []
         task_tags = []
 
-        if want_long or want_commuter or want_cargo or fav_set or route_filter != "KAIKKI LINJAT":
-            rail_favs = set(fav_set)
-            if route_filter != "KAIKKI LINJAT":
-                rail_favs.add(route_filter)
-            tasks.append(
-                self.client.get_digitraffic_trains(
-                    include_long_distance=want_long,
-                    include_commuter=want_commuter,
-                    include_cargo=want_cargo,
-                    favorite_routes=rail_favs if rail_favs else None,
-                )
+        tasks.append(
+            self.client.get_digitraffic_trains(
+                include_long_distance=want_long,
+                include_commuter=want_commuter,
+                include_cargo=True,
+                favorite_routes=fav_set if fav_set else None,
             )
-            task_tags.append(("rail", None))
+        )
+        task_tags.append(("rail", None))
 
         for city in active_waltti_cities:
             tasks.append(self.client.get_waltti_vehicles(city))
@@ -354,13 +348,7 @@ class GlobalHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     if (is_fav or route_filter != "KAIKKI LINJAT") and matches_route_select:
                         favorite_vehicles.append(tr)
 
-                    cat = tr.get("category")
-                    if (
-                        (want_long and cat == "Long-distance")
-                        or (want_commuter and cat == "Commuter")
-                        or (want_cargo and cat == "Cargo")
-                    ):
-                        global_vehicles[tr["uid"]] = tr
+                    global_vehicles[tr["uid"]] = tr
 
             elif source_type == "waltti":
                 city_layer_enabled = all_on or self.layer_toggles.get(
@@ -401,11 +389,12 @@ class GlobalHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     if city_layer_enabled:
                         global_vehicles[veh["uid"]] = veh
 
-            elif source_type == "foli":
+            elif source_type in ("foli", "hsl"):
                 for veh in res:
                     r_disp = veh.get("route", "")
                     hs = veh.get("headsign", "")
-                    veh["display_title"] = f"Bussi {r_disp} — {hs}".strip(" —")
+                    m_lbl = veh.get("mode_label", "Bussi")
+                    veh["display_title"] = f"{m_lbl} {r_disp} — {hs}".strip(" —")
                     global_vehicles[veh["uid"]] = veh
 
         if ref_lat is not None and ref_lon is not None:

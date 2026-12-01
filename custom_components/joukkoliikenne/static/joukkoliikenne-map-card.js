@@ -104,22 +104,6 @@ class JoukkoliikenneMapCard extends HTMLElement {
           backdrop-filter: blur(8px);
           box-shadow: 0 4px 14px rgba(0,0,0,0.35);
         }
-        .footnote-badge {
-          position: absolute;
-          bottom: 14px;
-          left: 12px;
-          max-width: min(540px, calc(100% - 24px));
-          z-index: 500;
-          padding: 7px 12px;
-          border-radius: 10px;
-          background: rgba(20, 24, 32, 0.86);
-          color: #d6dce6;
-          font-size: 11.5px;
-          line-height: 1.35;
-          backdrop-filter: blur(6px);
-          border: 1px solid rgba(255,255,255,0.14);
-          pointer-events: none;
-        }
         .count-badge {
           pointer-events: auto;
           margin-left: auto;
@@ -137,11 +121,13 @@ class JoukkoliikenneMapCard extends HTMLElement {
       <div id="map-wrap">
         <div class="overlay-bar">
           <button class="filter-pill active" data-filter="all">Kaikki</button>
-          <button class="filter-pill" data-filter="trains"><img src="/joukkoliikenne_static/train.svg" alt=""/>Junat</button>
+          <button class="filter-pill" data-filter="long_distance"><img src="/joukkoliikenne_static/train.svg" alt=""/>Kaukojuna</button>
+          <button class="filter-pill" data-filter="commuter"><img src="/joukkoliikenne_static/train.svg" alt=""/>Lähijuna</button>
           <button class="filter-pill" data-filter="bus"><img src="/joukkoliikenne_static/bus.svg" alt=""/>Bussit</button>
-          <button class="filter-pill" data-filter="long_distance">Kaukojunat</button>
-          <button class="filter-pill" data-filter="commuter">Lähijunat</button>
-          <button class="filter-pill" data-filter="cargo"><img src="/joukkoliikenne_static/cargo.svg" alt=""/>Tavarajunat²</button>
+          <button class="filter-pill" data-filter="subway"><img src="/joukkoliikenne_static/subway.svg" alt=""/>Metrot</button>
+          <button class="filter-pill" data-filter="tram"><img src="/joukkoliikenne_static/tram.svg" alt=""/>Ratikat</button>
+          <button class="filter-pill" data-filter="ferry"><img src="/joukkoliikenne_static/ferry.svg" alt=""/>Lautat</button>
+          <button class="filter-pill" data-filter="other_cargo"><img src="/joukkoliikenne_static/cargo.svg" alt=""/>Tavarajunat / muu kalusto</button>
           <select class="area-select" id="city-select" aria-label="Alue">
             <option value="all_cities">Kaikki alueet</option>
             <option value="Jyväskylä">Jyväskylä (Linkki)</option>
@@ -155,16 +141,12 @@ class JoukkoliikenneMapCard extends HTMLElement {
           <span class="count-badge" id="vehicle-count">0 ajoneuvoa</span>
         </div>
         <div id="map"></div>
-        <div class="footnote-badge">
-          ² Tavarajunalla matkustaminen on kiellettyä, mutta jos jostain syystä tykkäät niitä kuvata tms., tämä täppä on sua varten.
-        </div>
       </div>
     `;
 
     this.shadowRoot.querySelectorAll(".filter-pill").forEach((btn) => {
       btn.addEventListener("click", () => {
         this._activeFilter = btn.getAttribute("data-filter") || "all";
-        this._syncSwitchStates();
         this._updateButtons();
         this._updateMarkers();
       });
@@ -186,37 +168,6 @@ class JoukkoliikenneMapCard extends HTMLElement {
     }
 
     this._ensureLeaflet();
-  }
-
-  _syncSwitchStates() {
-    if (!this._hass) return;
-    const setSw = (entityId, turnOn) => {
-      const st = this._hass.states[entityId];
-      if (!st) return;
-      const isOn = st.state === "on";
-      if (isOn !== turnOn) {
-        this._hass.callService("switch", turnOn ? "turn_on" : "turn_off", {
-          entity_id: entityId,
-        });
-      }
-    };
-
-    if (this._activeFilter === "all") {
-      setSw("switch.joukkoliikenne_kaukojunat", true);
-      setSw("switch.joukkoliikenne_lahijunat", true);
-      setSw("switch.joukkoliikenne_waltti_jyvaskyla", true);
-    } else if (this._activeFilter === "trains") {
-      setSw("switch.joukkoliikenne_kaukojunat", true);
-      setSw("switch.joukkoliikenne_lahijunat", true);
-    } else if (this._activeFilter === "bus") {
-      setSw("switch.joukkoliikenne_waltti_jyvaskyla", true);
-    } else if (this._activeFilter === "long_distance") {
-      setSw("switch.joukkoliikenne_kaukojunat", true);
-    } else if (this._activeFilter === "commuter") {
-      setSw("switch.joukkoliikenne_lahijunat", true);
-    } else if (this._activeFilter === "cargo") {
-      setSw("switch.joukkoliikenne_matkustan_tavarajunalla_nayta_ne2", true);
-    }
   }
 
   _updateButtons() {
@@ -274,35 +225,35 @@ class JoukkoliikenneMapCard extends HTMLElement {
     const category = attrs.category || "";
     const area = attrs.area || "";
 
+    const isCargoOrOther =
+      mode === "cargo" ||
+      mode === "other" ||
+      category === "Cargo" ||
+      category === "Other";
+
     if (this._selectedCity !== "all_cities") {
       const cityLower = this._selectedCity.toLowerCase();
-      if (mode === "bus" && !area.toLowerCase().includes(cityLower)) {
-        return false;
-      }
-      if (mode !== "bus" && this._activeFilter === "bus") {
+      if (["bus", "tram", "subway", "ferry"].includes(mode) && !area.toLowerCase().includes(cityLower)) {
         return false;
       }
     }
 
     if (this._activeFilter === "all") {
-      return mode !== "cargo";
+      return !isCargoOrOther;
     }
-    if (this._activeFilter === "trains") {
-      return mode === "train" || category === "Commuter" || category === "Long-distance";
+    if (this._activeFilter === "other_cargo") {
+      return isCargoOrOther;
     }
-    if (this._activeFilter === "bus") {
-      return mode === "bus";
+    if (isCargoOrOther) {
+      return false;
     }
     if (this._activeFilter === "long_distance") {
       return mode === "train" && category === "Long-distance";
     }
     if (this._activeFilter === "commuter") {
-      return category === "Commuter" || (mode === "train" && category === "Commuter");
+      return mode === "train" && category === "Commuter";
     }
-    if (this._activeFilter === "cargo") {
-      return mode === "cargo" || category === "Cargo";
-    }
-    return true;
+    return mode === this._activeFilter;
   }
 
   _makeIcon(pic) {
@@ -335,7 +286,8 @@ class JoukkoliikenneMapCard extends HTMLElement {
       visibleIds.add(id);
       count += 1;
 
-      const pic = attrs.entity_picture || "/joukkoliikenne_static/bus.svg";
+      const mode = attrs.mode || "bus";
+      const pic = attrs.entity_picture || `/joukkoliikenne_static/${mode === "cargo" || mode === "other" ? "cargo" : mode}.svg`;
       const title = st.attributes.friendly_name || id;
       const speedText = attrs.speed_kmh != null ? `${attrs.speed_kmh} km/h` : "";
       const areaText = attrs.area || "";

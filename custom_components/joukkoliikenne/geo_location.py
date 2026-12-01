@@ -51,7 +51,7 @@ async def async_setup_entry(
 
 
 class JoukkoliikenneGeoEvent(GeolocationEvent):
-    """Lightweight map marker for trains, cargo trains, and regional buses."""
+    """Lightweight map marker for transit vehicles."""
 
     _attr_attribution = ATTRIBUTION
     _attr_should_poll = False

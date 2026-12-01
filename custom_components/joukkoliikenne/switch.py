@@ -16,12 +16,6 @@ LAYER_SWITCHES = [
     ("all_areas", "Kaikki alueet ja kulkuneuvot", "mdi:earth", "joukkoliikenne_kaikki_alueet_ja_kulkuneuvot"),
     ("long_distance_trains", "Kaukojunat", "mdi:train", "joukkoliikenne_kaukojunat"),
     ("commuter_trains", "Lähijunat", "mdi:train-variant", "joukkoliikenne_lahijunat"),
-    (
-        "cargo_trains",
-        "Matkustan tavarajunalla – näytä ne²",
-        "mdi:train-car-box",
-        "joukkoliikenne_matkustan_tavarajunalla_nayta_ne2",
-    ),
     ("waltti_jyvaskyla", "Waltti: Jyväskylä (Linkki)", "mdi:bus", "joukkoliikenne_waltti_jyvaskyla"),
     ("waltti_tampere", "Waltti: Tampere (Nysse)", "mdi:bus", "joukkoliikenne_waltti_tampere"),
     ("waltti_lahti", "Waltti: Lahti (LSL)", "mdi:bus", "joukkoliikenne_waltti_lahti"),
@@ -78,11 +72,6 @@ class JoukkoliikenneLayerSwitch(
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        """Add footnote explanation on the cargo train toggle."""
-        if self._layer_key == "cargo_trains":
-            return {
-                "huomautus": "² Tavarajunalla matkustaminen on kiellettyä, mutta jos jostain syystä tykkäät niitä kuvata tms., tämä täppä on sua varten."
-            }
         return {}
 
     async def async_turn_on(self, **kwargs: Any) -> None:

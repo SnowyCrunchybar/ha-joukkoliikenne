@@ -70,7 +70,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await hass.http.async_register_static_paths(
             [StaticPathConfig(STATIC_URL_PATH, static_dir, cache_headers=True)]
         )
-        add_extra_js_url(hass, f"{STATIC_URL_PATH}/joukkoliikenne-map-card.js?v=0.2.8")
+        add_extra_js_url(hass, f"{STATIC_URL_PATH}/joukkoliikenne-map-card.js?v=0.2.9")
         hass.data[DOMAIN]["_static_registered"] = True
 
     session = async_get_clientsession(hass)
