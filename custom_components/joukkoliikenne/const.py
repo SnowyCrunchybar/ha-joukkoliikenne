@@ -1,7 +1,50 @@
-from homeassistant.const import Platform
+"""Constants for the Joukkoliikenne integration."""
+
+from datetime import timedelta
+from logging import Logger, getLogger
+
+LOGGER: Logger = getLogger(__package__)
 
 DOMAIN = "joukkoliikenne"
-CONF_FEED_URL = "feed_url"
+NAME = "Joukkoliikenne"
+ATTRIBUTION = "Data: Digitransit & Waltti Open Data"
+
+ENTRY_TYPE_ACCOUNT = "account"
+ENTRY_TYPE_STOP = "stop"
+CONF_ENTRY_TYPE = "entry_type"
+
 CONF_API_KEY = "api_key"
-DEFAULT_SCAN_INTERVAL = 30
-PLATFORMS = [Platform.SENSOR, Platform.DEVICE_TRACKER]
+CONF_WALTTI_CLIENT_ID = "waltti_client_id"
+CONF_WALTTI_CLIENT_SECRET = "waltti_client_secret"
+CONF_WALTTI_CITY = "waltti_city"
+CONF_REGION = "region"
+CONF_LANG = "lang"
+CONF_STOP_ID = "stop_id"
+CONF_STOP_NAME = "stop_name"
+CONF_DEPARTURES_COUNT = "departures_count"
+CONF_ROUTE_FILTER = "route_filter"
+CONF_WALK_TIME = "walk_time"
+CONF_TRACK_VEHICLES = "track_vehicles"
+
+REGION_HSL = "hsl"
+REGION_WALTTI = "waltti"
+REGION_FINLAND = "finland"
+
+ROUTING_ENDPOINTS = {
+    REGION_HSL: "https://api.digitransit.fi/routing/v2/hsl/gtfs/v1",
+    REGION_WALTTI: "https://api.digitransit.fi/routing/v2/waltti/gtfs/v1",
+    REGION_FINLAND: "https://api.digitransit.fi/routing/v2/finland/gtfs/v1",
+}
+
+GEOCODING_ENDPOINT = "https://api.digitransit.fi/geocoding/v1/search"
+
+WALTTI_CITIES = {
+    "jyvaskyla": "Jyväskylä (Linkki)",
+    "tampere": "Tampere (Nysse)",
+    "lahti": "Lahti (LSL)",
+    "joensuu": "Joensuu (JOJO)",
+    "oulu": "Oulu (OSL)",
+}
+
+STOP_UPDATE_INTERVAL = timedelta(seconds=45)
+VEHICLE_UPDATE_INTERVAL = timedelta(seconds=5)
