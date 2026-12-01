@@ -84,10 +84,14 @@ class JoukkoliikenneConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
 
         if user_input is not None:
+            api_key = user_input[CONF_API_KEY].strip()
+            w_id = (user_input.get(CONF_WALTTI_CLIENT_ID) or "").strip()
+            w_sec = (user_input.get(CONF_WALTTI_CLIENT_SECRET) or "").strip()
+
             session = async_get_clientsession(self.hass)
             client = JoukkoliikenneApiClient(
                 session=session,
-                api_key=user_input[CONF_API_KEY],
+                api_key=api_key,
                 lang=user_input[CONF_LANG],
             )
             try:
@@ -99,12 +103,10 @@ class JoukkoliikenneConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             else:
                 account_data = {
                     CONF_ENTRY_TYPE: ENTRY_TYPE_ACCOUNT,
-                    CONF_API_KEY: user_input[CONF_API_KEY],
+                    CONF_API_KEY: api_key,
                     CONF_WALTTI_CITY: user_input.get(CONF_WALTTI_CITY, "jyvaskyla"),
-                    CONF_WALTTI_CLIENT_ID: user_input.get(CONF_WALTTI_CLIENT_ID, ""),
-                    CONF_WALTTI_CLIENT_SECRET: user_input.get(
-                        CONF_WALTTI_CLIENT_SECRET, ""
-                    ),
+                    CONF_WALTTI_CLIENT_ID: w_id,
+                    CONF_WALTTI_CLIENT_SECRET: w_sec,
                     CONF_FAVORITE_ROUTES: user_input.get(CONF_FAVORITE_ROUTES, ""),
                     CONF_CREATE_DASHBOARD: user_input.get(CONF_CREATE_DASHBOARD, True),
                     CONF_LANG: user_input[CONF_LANG],
@@ -278,10 +280,14 @@ class AccountOptionsFlow(config_entries.OptionsFlow):
     ) -> config_entries.FlowResult:
         errors: dict[str, str] = {}
         if user_input is not None:
+            api_key = user_input[CONF_API_KEY].strip()
+            w_id = (user_input.get(CONF_WALTTI_CLIENT_ID) or "").strip()
+            w_sec = (user_input.get(CONF_WALTTI_CLIENT_SECRET) or "").strip()
+
             session = async_get_clientsession(self.hass)
             client = JoukkoliikenneApiClient(
                 session=session,
-                api_key=user_input[CONF_API_KEY],
+                api_key=api_key,
                 lang=user_input[CONF_LANG],
             )
             try:
@@ -291,7 +297,13 @@ class AccountOptionsFlow(config_entries.OptionsFlow):
             except DigitransitApiError:
                 errors["base"] = "cannot_connect"
             else:
-                updated_data = {**self.config_entry.data, **user_input}
+                cleaned_input = {
+                    **user_input,
+                    CONF_API_KEY: api_key,
+                    CONF_WALTTI_CLIENT_ID: w_id,
+                    CONF_WALTTI_CLIENT_SECRET: w_sec,
+                }
+                updated_data = {**self.config_entry.data, **cleaned_input}
                 self.hass.config_entries.async_update_entry(
                     self.config_entry, data=updated_data
                 )
