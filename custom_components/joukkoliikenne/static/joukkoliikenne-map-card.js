@@ -239,10 +239,13 @@ class JoukkoliikenneMapCard extends HTMLElement {
     const zoom = this._config.zoom || 7;
 
     this._map = window.L.map(mapEl, { zoomControl: true }).setView([lat, lon], zoom);
-    window.L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      attribution: "&copy; OpenStreetMap contributors",
-      maxZoom: 19,
-    }).addTo(this._map);
+    window.L.tileLayer(
+      "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
+      {
+        attribution: "Tiles &copy; Esri &mdash; Source: Esri, OpenStreetMap contributors",
+        maxZoom: 19,
+      }
+    ).addTo(this._map);
 
     const tilePane = mapEl.querySelector(".leaflet-tile-pane");
     if (tilePane) {
