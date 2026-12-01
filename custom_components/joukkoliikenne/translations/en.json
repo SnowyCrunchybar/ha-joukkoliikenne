@@ -1,0 +1,21 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect a GTFS-RT feed",
+        "description": "Enter the URL of a GTFS-Realtime feed that provides vehicle positions.",
+        "data": {
+          "feed_url": "GTFS-RT feed URL",
+          "api_key": "Digitransit subscription key (optional)"
+        }
+      }
+    },
+    "error": {
+      "invalid_url": "Enter an HTTP or HTTPS URL.",
+      "cannot_connect": "Unable to connect to or read the feed."
+    },
+    "abort": {
+      "already_configured": "This feed is already configured."
+    }
+  }
+}

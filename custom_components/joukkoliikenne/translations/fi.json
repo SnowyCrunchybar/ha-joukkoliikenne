@@ -1,0 +1,21 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Yhdistä GTFS-RT-syöte",
+        "description": "Lisää ajoneuvojen sijaintitietoja tarjoavan GTFS-Realtime-syötteen URL-osoite.",
+        "data": {
+          "feed_url": "GTFS-RT-syötteen URL",
+          "api_key": "Digitransit-tilausavain (valinnainen)"
+        }
+      }
+    },
+    "error": {
+      "invalid_url": "Anna HTTP- tai HTTPS-osoite.",
+      "cannot_connect": "Syötteeseen ei saatu yhteyttä tai sen tietoja ei voitu lukea."
+    },
+    "abort": {
+      "already_configured": "Tämä syöte on jo määritetty."
+    }
+  }
+}
