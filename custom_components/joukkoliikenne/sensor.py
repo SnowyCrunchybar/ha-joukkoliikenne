@@ -10,6 +10,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
+from .api import clean_stop_name
 from .const import ATTRIBUTION, CONF_ENTRY_TYPE, DOMAIN, ENTRY_TYPE_ACCOUNT
 from .coordinator import StopUpdateCoordinator
 
@@ -37,7 +38,7 @@ class JoukkoliikenneStopSensor(CoordinatorEntity[StopUpdateCoordinator], SensorE
         """Initialize sensor."""
         super().__init__(coordinator)
         self._attr_unique_id = f"{entry.entry_id}_next_departure"
-        self._attr_name = f"{entry.title} seuraava lähtö"
+        self._attr_name = f"{clean_stop_name(entry.title)} seuraava lähtö"
 
     @property
     def native_value(self) -> int | None:
@@ -68,6 +69,7 @@ class JoukkoliikenneStopSensor(CoordinatorEntity[StopUpdateCoordinator], SensorE
             for d in departures[:4]
         )
         return {
+            "stop_name": (self.coordinator.data or {}).get("stop_name"),
             "next_route": departures[0]["route"] if departures else None,
             "next_headsign": departures[0]["headsign"] if departures else None,
             "next_time": departures[0]["realtime_departure"] if departures else None,

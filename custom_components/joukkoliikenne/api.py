@@ -1,14 +1,21 @@
-"""Async API client for Digitransit Routing, Geocoding, and Waltti GTFS-RT."""
+"""Async API client for Digitransit, Waltti GTFS-RT, and Digitraffic Rail."""
 
 from __future__ import annotations
 
 import asyncio
+import math
 from typing import Any
 import aiohttp
 from google.protobuf.message import DecodeError
 from google.transit import gtfs_realtime_pb2
 
-from .const import GEOCODING_ENDPOINT, LOGGER, ROUTING_ENDPOINTS
+from .const import (
+    DIGITRAFFIC_GRAPHQL_ENDPOINT,
+    GEOCODING_ENDPOINT,
+    LOGGER,
+    ROUTING_ENDPOINTS,
+    WALTTI_CITIES,
+)
 
 
 class DigitransitAuthError(Exception):
@@ -19,40 +26,64 @@ class DigitransitApiError(Exception):
     """Raised when an API request fails."""
 
 
+def clean_stop_name(raw_name: str) -> str:
+    """Strip redundant city suffix (e.g. 'Tikantori 2, Jyväskylä' -> 'Tikantori 2')."""
+    if not raw_name:
+        return raw_name
+    # Erotetaan mahdollinen suluissa oleva pysäkkikoodi talteen, esim. "Tikantori 2, Jyväskylä (1234)"
+    code_suffix = ""
+    base = raw_name
+    if base.endswith(")") and " (" in base:
+        idx = base.rfind(" (")
+        code_suffix = base[idx:]
+        base = base[:idx]
+    if ", " in base:
+        base = base.split(", ", 1)[0]
+    return f"{base.strip()}{code_suffix}".strip()
+
+
+def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Calculate distance in kilometers between two GPS coordinates."""
+    r = 6371.0
+    phi1, phi2 = math.radians(lat1), math.radians(lat2)
+    dphi = math.radians(lat2 - lat1)
+    dlambda = math.radians(lon2 - lon1)
+    a = (
+        math.sin(dphi / 2) ** 2
+        + math.cos(phi1) * math.cos(phi2) * math.sin(dlambda / 2) ** 2
+    )
+    return r * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
+
+
 class JoukkoliikenneApiClient:
-    """Async client combining Digitransit GraphQL and Waltti GTFS-RT feeds."""
+    """Async client combining Digitransit, Waltti GTFS-RT, and Digitraffic Rail."""
 
     def __init__(
         self,
         session: aiohttp.ClientSession,
         api_key: str,
-        region: str,
         lang: str = "fi",
-        waltti_city: str | None = None,
         waltti_client_id: str | None = None,
         waltti_client_secret: str | None = None,
     ) -> None:
         """Initialize the API client."""
         self._session = session
         self._api_key = api_key
-        self._region = region
         self._lang = lang
-        self._waltti_city = waltti_city
         self._waltti_client_id = waltti_client_id
         self._waltti_client_secret = waltti_client_secret
 
-    @property
-    def _headers(self) -> dict[str, str]:
+    def _routing_headers(self) -> dict[str, str]:
         return {
             "digitransit-subscription-key": self._api_key,
             "Accept-Language": self._lang,
             "Content-Type": "application/json",
         }
 
-    async def validate_api_key(self) -> dict[str, str]:
-        """Validate Digitransit API key and return available feeds."""
+    async def validate_api_key(self, region: str = "finland") -> dict[str, str]:
+        """Validate Digitransit API key and return available feeds for a region."""
         query = "{ feeds { feedId publisher { name } } }"
-        data = await self._graphql_query(query)
+        data = await self._graphql_query(region, query)
         feeds = data.get("data", {}).get("feeds", [])
         return {
             feed["feedId"]: feed.get("publisher", {}).get("name", feed["feedId"])
@@ -60,17 +91,22 @@ class JoukkoliikenneApiClient:
         }
 
     async def search_stops(
-        self, search_term: str, feed_id: str | None = None
-    ) -> dict[str, str]:
-        """Search stops using Digitransit Geocoding API."""
+        self,
+        search_term: str,
+        region: str = "finland",
+        feed_id: str | None = None,
+    ) -> dict[str, dict[str, Any]]:
+        """Search stops using Digitransit Geocoding API and return clean labels + coordinates."""
         params: dict[str, Any] = {
-            "layers": "stop",
-            "size": 10,
+            "layers": "stop,station",
+            "size": 12,
             "text": search_term,
             "lang": self._lang,
         }
         if feed_id:
             params["sources"] = f"gtfs{feed_id}"
+        elif region == "hsl":
+            params["sources"] = "gtfshsl"
 
         headers = {"digitransit-subscription-key": self._api_key}
         try:
@@ -88,24 +124,33 @@ class JoukkoliikenneApiClient:
         except (aiohttp.ClientError, asyncio.TimeoutError) as err:
             raise DigitransitApiError("Yhteys Geocoding-rajapintaan epäonnistui") from err
 
-        results: dict[str, str] = {}
+        results: dict[str, dict[str, Any]] = {}
         for feat in payload.get("features", []):
             props = feat.get("properties", {})
+            geom = feat.get("geometry", {})
+            coords = geom.get("coordinates") or [None, None]
             raw_id = props.get("id", "")
             gtfs_id = raw_id.replace("GTFS:", "").split("#")[0]
-            label = props.get("label", gtfs_id)
+            full_label = props.get("label", gtfs_id)
+            short_name = clean_stop_name(props.get("name") or full_label)
             gtfs_meta = (props.get("addendum") or {}).get("GTFS") or {}
             if gtfs_meta.get("platform"):
-                label += f", laituri {gtfs_meta['platform']}"
-            if gtfs_meta.get("code") and gtfs_meta["code"] not in label:
-                label += f" ({gtfs_meta['code']})"
-            results[gtfs_id] = label
+                full_label += f", laituri {gtfs_meta['platform']}"
+                short_name += f" (laituri {gtfs_meta['platform']})"
+            if gtfs_meta.get("code") and gtfs_meta["code"] not in full_label:
+                full_label += f" ({gtfs_meta['code']})"
+            results[gtfs_id] = {
+                "label": full_label,
+                "short_name": short_name,
+                "lat": coords[1],
+                "lon": coords[0],
+            }
         return results
 
     async def get_stop_departures(
-        self, stop_id: str, number_of_departures: int = 10
+        self, stop_id: str, region: str = "finland", number_of_departures: int = 10
     ) -> dict[str, Any]:
-        """Fetch real-time departures for a single stop (12h lookahead)."""
+        """Fetch real-time departures for a single stop or station (12h lookahead)."""
         query = """
         query StopDepartures($id: String!, $count: Int!) {
           stop(id: $id) {
@@ -137,27 +182,24 @@ class JoukkoliikenneApiClient:
         }
         """
         payload = await self._graphql_query(
-            query, {"id": stop_id, "count": number_of_departures}
+            region, query, {"id": stop_id, "count": number_of_departures}
         )
         stop_data = payload.get("data", {}).get("stop")
         if not stop_data:
             raise DigitransitApiError(f"Pysäkkiä {stop_id} ei löytynyt")
         return stop_data
 
-    async def get_vehicle_positions(
+    async def get_waltti_vehicles(
         self,
+        city: str,
         route_gtfs_ids: set[str] | None = None,
         active_trip_ids: set[str] | None = None,
     ) -> list[dict[str, Any]]:
-        """Fetch and decode Waltti GTFS-RT VehiclePosition protobuf feed."""
-        if (
-            not self._waltti_city
-            or not self._waltti_client_id
-            or not self._waltti_client_secret
-        ):
+        """Fetch and decode Waltti GTFS-RT VehiclePosition feed for one city."""
+        if not self._waltti_client_id or not self._waltti_client_secret:
             return []
 
-        url = f"https://data.waltti.fi/{self._waltti_city}/api/gtfsrealtime/v1.0/feed/vehicleposition"
+        url = f"https://data.waltti.fi/{city}/api/gtfsrealtime/v1.0/feed/vehicleposition"
         auth = aiohttp.BasicAuth(self._waltti_client_id, self._waltti_client_secret)
 
         try:
@@ -171,16 +213,18 @@ class JoukkoliikenneApiClient:
                     return []
                 raw_bytes = await resp.read()
         except (aiohttp.ClientError, asyncio.TimeoutError) as err:
-            raise DigitransitApiError("Yhteys Waltti GTFS-RT -syötteeseen epäonnistui") from err
+            LOGGER.debug("Waltti GTFS-RT connection error (%s): %s", city, err)
+            return []
 
         try:
             feed = gtfs_realtime_pb2.FeedMessage()
             feed.ParseFromString(raw_bytes)
-        except (DecodeError, ValueError) as err:
-            raise DigitransitApiError("Virheellinen GTFS-RT protobuf-data") from err
+        except (DecodeError, ValueError):
+            return []
 
         stripped_trips = {t.split(":", 1)[-1] for t in (active_trip_ids or set())}
         stripped_routes = {r.split(":", 1)[-1] for r in (route_gtfs_ids or set())}
+        city_label = WALTTI_CITIES.get(city, city.capitalize())
 
         vehicles: list[dict[str, Any]] = []
         for entity in feed.entity:
@@ -204,15 +248,16 @@ class JoukkoliikenneApiClient:
 
             vehicles.append(
                 {
+                    "uid": f"waltti_{city}_{veh_id}_{trip_id}",
                     "id": veh_id,
+                    "mode": "bus",
+                    "mode_label": "Bussi",
+                    "area": city_label,
+                    "route": route_id,
                     "headsign": headsign,
                     "license_plate": license_plate,
                     "trip_id": trip_id,
                     "route_id": route_id,
-                    "stop_id": veh.stop_id if veh.HasField("stop_id") else None,
-                    "current_status": veh.current_status
-                    if veh.HasField("current_status")
-                    else None,
                     "latitude": veh.position.latitude,
                     "longitude": veh.position.longitude,
                     "bearing": veh.position.bearing
@@ -221,16 +266,146 @@ class JoukkoliikenneApiClient:
                     "speed_kmh": round(veh.position.speed * 3.6, 1)
                     if veh.position.HasField("speed")
                     else None,
-                    "timestamp": veh.timestamp if veh.HasField("timestamp") else None,
                 }
             )
         return vehicles
 
+    async def get_digitraffic_trains(
+        self,
+        include_long_distance: bool = False,
+        include_commuter: bool = False,
+        include_cargo: bool = False,
+        favorite_routes: set[str] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Fetch running VR / Fintraffic trains via Digitraffic GraphQL v2."""
+        if not (include_long_distance or include_commuter or include_cargo or favorite_routes):
+            return []
+
+        query = """
+        {
+          currentlyRunningTrains {
+            trainNumber
+            trainType
+            trainCategory
+            commuterLineid
+            operator {
+              shortCode
+            }
+            timeTableRows(where: {commercialStop: {equals: true}}) {
+              station {
+                name
+                shortCode
+              }
+            }
+            trainLocations(orderBy: {timestamp: DESCENDING}, take: 1) {
+              speed
+              timestamp
+              location
+            }
+          }
+        }
+        """
+        headers = {
+            "Content-Type": "application/json",
+            "Accept-Encoding": "gzip",
+            "Digitraffic-User": "ha-joukkoliikenne/0.2.1",
+        }
+        try:
+            async with self._session.post(
+                DIGITRAFFIC_GRAPHQL_ENDPOINT,
+                json={"query": query},
+                headers=headers,
+                timeout=aiohttp.ClientTimeout(total=15),
+            ) as resp:
+                if resp.status != 200:
+                    LOGGER.debug("Digitraffic HTTP %s", resp.status)
+                    return []
+                payload = await resp.json()
+        except (aiohttp.ClientError, asyncio.TimeoutError) as err:
+            LOGGER.debug("Digitraffic connection error: %s", err)
+            return []
+
+        trains_raw = payload.get("data", {}).get("currentlyRunningTrains", [])
+        results: list[dict[str, Any]] = []
+
+        for tr in trains_raw:
+            locs = tr.get("trainLocations") or []
+            if not locs:
+                continue
+            coords = (locs[0].get("location") or {}).get("coordinates") or []
+            if len(coords) < 2:
+                continue
+
+            lon, lat = coords[0], coords[1]
+            category = tr.get("trainCategory") or ""
+            train_type = tr.get("trainType") or ""
+            train_num = str(tr.get("trainNumber") or "")
+            commuter_id = tr.get("commuterLineid") or ""
+
+            if commuter_id:
+                display_route = f"{commuter_id} ({train_num})"
+                short_code = commuter_id.upper()
+            else:
+                display_route = f"{train_type} {train_num}".strip()
+                short_code = display_route.upper()
+
+            is_fav = bool(
+                favorite_routes
+                and (
+                    short_code in favorite_routes
+                    or train_num in favorite_routes
+                    or f"{train_type}{train_num}".upper() in favorite_routes
+                )
+            )
+
+            is_cargo = category == "Cargo"
+            is_commuter = category == "Commuter"
+            is_long = category == "Long-distance"
+
+            allowed = is_fav or (
+                (include_long_distance and is_long)
+                or (include_commuter and is_commuter)
+                or (include_cargo and is_cargo)
+            )
+            if not allowed:
+                continue
+
+            rows = tr.get("timeTableRows") or []
+            origin = rows[0]["station"]["name"] if rows else ""
+            dest = rows[-1]["station"]["name"] if rows else ""
+            headsign = f"{origin} → {dest}" if origin and dest else dest
+
+            if is_cargo:
+                mode_label = "Tavarajuna"
+            elif is_commuter:
+                mode_label = "Lähijuna"
+            else:
+                mode_label = "Kaukojuna"
+
+            results.append(
+                {
+                    "uid": f"rail_{train_num}",
+                    "id": train_num,
+                    "mode": "cargo" if is_cargo else "train",
+                    "mode_label": mode_label,
+                    "area": "Rautatiet (Digitraffic)",
+                    "route": display_route,
+                    "headsign": headsign,
+                    "category": category,
+                    "latitude": lat,
+                    "longitude": lon,
+                    "speed_kmh": locs[0].get("speed"),
+                    "bearing": None,
+                }
+            )
+
+        return results
+
     async def _graphql_query(
-        self, query: str, variables: dict[str, Any] | None = None
+        self, region: str, query: str, variables: dict[str, Any] | None = None
     ) -> dict[str, Any]:
         """Execute an async GraphQL query against Digitransit Routing v2."""
-        endpoint = ROUTING_ENDPOINTS[self._region]
+        endpoint = ROUTING_ENDPOINTS.get(region, ROUTING_ENDPOINTS["finland"])
         body: dict[str, Any] = {"query": query}
         if variables:
             body["variables"] = variables
@@ -239,7 +414,7 @@ class JoukkoliikenneApiClient:
             async with self._session.post(
                 endpoint,
                 json=body,
-                headers=self._headers,
+                headers=self._routing_headers(),
                 timeout=aiohttp.ClientTimeout(total=15),
             ) as resp:
                 if resp.status in (401, 403):
@@ -248,7 +423,9 @@ class JoukkoliikenneApiClient:
                     raise DigitransitApiError(f"GraphQL HTTP {resp.status}")
                 data = await resp.json()
         except (aiohttp.ClientError, asyncio.TimeoutError) as err:
-            raise DigitransitApiError("Yhteys Digitransit GraphQL -rajapintaan epäonnistui") from err
+            raise DigitransitApiError(
+                "Yhteys Digitransit GraphQL -rajapintaan epäonnistui"
+            ) from err
 
         if "errors" in data:
             raise DigitransitApiError(str(data["errors"]))

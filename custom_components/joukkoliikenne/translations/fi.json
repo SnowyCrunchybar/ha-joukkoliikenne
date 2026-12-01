@@ -2,39 +2,40 @@
   "config": {
     "step": {
       "account": {
-        "title": "Vaihe 1: API-avaimet ja liikennealue",
-        "description": "Syötä API-avaimet kerran. Tämän jälkeen voit lisätä pysäkkejä suoraan ilman avainten uudelleensyöttöä.",
+        "title": "Vaihe 1: API-avaimet, suosikit ja kojelauta",
+        "description": "Syötä API-avaimet kerran. Tämän jälkeen voit lisätä pysäkkejä ja juna-asemia eri alueilta suoraan ilman avainten uudelleensyöttöä.",
         "data": {
           "api_key": "Digitransit API-avain (pakollinen)",
-          "region": "Liikennealue",
-          "waltti_city": "Waltti-kaupunki (bussien karttaseurantaa varten)",
-          "waltti_client_id": "Waltti Client ID (valinnainen, karttaseuranta)",
-          "waltti_client_secret": "Waltti Client Secret (valinnainen, karttaseuranta)",
+          "waltti_city": "Ensisijainen Waltti-kaupunki",
+          "waltti_client_id": "Waltti Client ID (valinnainen, bussit kartalle)",
+          "waltti_client_secret": "Waltti Client Secret (valinnainen, bussit kartalle)",
+          "favorite_routes": "Suosikkilinjat (pilkulla erotettuna, esim. 15, 27, IC 65)",
+          "create_dashboard": "Luo automaattinen Joukkoliikenne-kojelauta sivupalkkiin",
           "lang": "Kieli"
         }
       },
       "search_stop": {
-        "title": "Hae pysäkkiä",
+        "title": "Hae pysäkkiä tai rautatieasemaa",
         "data": {
-          "feed_id": "Liikennöitsijä / alue (valinnainen)",
-          "search_term": "Pysäkin nimi tai numero"
+          "region": "Liikennealue",
+          "search_term": "Pysäkin tai aseman nimi / numero"
         }
       },
       "select_stop": {
         "title": "Pysäkin asetukset",
         "data": {
-          "stop_id": "Valitse pysäkki",
+          "stop_id": "Valitse pysäkki tai asema",
           "departures_count": "Näytettävien lähtöjen määrä",
-          "route_filter": "Linjasuodatus (esim. 27, 14 — tyhjä = kaikki)",
+          "route_filter": "Linjasuodatus (esim. 15, 27 — tyhjä = kaikki)",
           "walk_time": "Kävelyaika pysäkille (minuuttia)",
-          "track_vehicles": "Näytä linjojen bussit kartalla (GTFS-RT)"
+          "track_vehicles": "Näytä linjojen ajoneuvot suosikkikartalla"
         }
       }
     },
     "error": {
       "invalid_auth": "Digitransit API-avain hylättiin.",
       "cannot_connect": "Yhteys Digitransit-rajapintaan epäonnistui.",
-      "no_stops_found": "Pysäkkejä ei löytynyt hakusanalla."
+      "no_stops_found": "Pysäkkejä tai asemia ei löytynyt hakusanalla."
     },
     "abort": {
       "account_invalid_auth": "Tallennettu Digitransit API-avain ei enää kelpaa. Päivitä se ensin 'API-avaimet ja asetukset' -kohdan Määritä-painikkeesta.",
@@ -47,15 +48,17 @@
         "title": "Muokkaa asetuksia",
         "data": {
           "api_key": "Digitransit API-avain",
-          "region": "Liikennealue",
-          "waltti_city": "Waltti-kaupunki",
+          "waltti_city": "Ensisijainen Waltti-kaupunki",
           "waltti_client_id": "Waltti Client ID",
           "waltti_client_secret": "Waltti Client Secret",
+          "favorite_routes": "Suosikkilinjat (esim. 15, 27, IC 65)",
+          "create_dashboard": "Luo / päivitä Joukkoliikenne-kojelauta sivupalkkiin",
           "lang": "Kieli",
+          "stop_name": "Pysäkin näyttönimi",
           "departures_count": "Näytettävien lähtöjen määrä",
-          "route_filter": "Linjasuodatus (esim. 27, 14)",
+          "route_filter": "Linjasuodatus (esim. 15, 27)",
           "walk_time": "Kävelyaika pysäkille (minuuttia)",
-          "track_vehicles": "Näytä linjojen bussit kartalla"
+          "track_vehicles": "Näytä linjojen ajoneuvot suosikkikartalla"
         }
       }
     },

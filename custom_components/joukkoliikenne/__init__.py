@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
@@ -10,19 +12,25 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from .api import JoukkoliikenneApiClient
 from .const import (
     CONF_API_KEY,
+    CONF_CREATE_DASHBOARD,
     CONF_ENTRY_TYPE,
     CONF_LANG,
-    CONF_REGION,
-    CONF_TRACK_VEHICLES,
-    CONF_WALTTI_CITY,
     CONF_WALTTI_CLIENT_ID,
     CONF_WALTTI_CLIENT_SECRET,
     DOMAIN,
     ENTRY_TYPE_ACCOUNT,
+    STATIC_URL_PATH,
 )
-from .coordinator import StopUpdateCoordinator, VehicleUpdateCoordinator
+from .coordinator import GlobalHubCoordinator, StopUpdateCoordinator
+from .dashboard import async_create_or_update_dashboard
 
-PLATFORMS: list[Platform] = [Platform.SENSOR, Platform.DEVICE_TRACKER]
+ACCOUNT_PLATFORMS: list[Platform] = [
+    Platform.DEVICE_TRACKER,
+    Platform.GEO_LOCATION,
+    Platform.SELECT,
+    Platform.SWITCH,
+]
+STOP_PLATFORMS: list[Platform] = [Platform.SENSOR]
 
 
 def get_account_entry(hass: HomeAssistant) -> ConfigEntry | None:
@@ -37,20 +45,43 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up Joukkoliikenne from a config entry."""
     hass.data.setdefault(DOMAIN, {})
 
+    if not hass.data[DOMAIN].get("_static_registered"):
+        static_dir = os.path.join(os.path.dirname(__file__), "static")
+        await hass.http.async_register_static_paths(
+            [StaticPathConfig(STATIC_URL_PATH, static_dir, cache_headers=True)]
+        )
+        hass.data[DOMAIN]["_static_registered"] = True
+
+    session = async_get_clientsession(hass)
+
     if entry.data.get(CONF_ENTRY_TYPE) == ENTRY_TYPE_ACCOUNT:
-        hass.data[DOMAIN][entry.entry_id] = {"type": ENTRY_TYPE_ACCOUNT}
+        client = JoukkoliikenneApiClient(
+            session=session,
+            api_key=entry.data[CONF_API_KEY],
+            lang=entry.data.get(CONF_LANG, "fi"),
+            waltti_client_id=entry.data.get(CONF_WALTTI_CLIENT_ID),
+            waltti_client_secret=entry.data.get(CONF_WALTTI_CLIENT_SECRET),
+        )
+        hub_coordinator = GlobalHubCoordinator(hass, client, entry)
+        await hub_coordinator.async_config_entry_first_refresh()
+
+        hass.data[DOMAIN][entry.entry_id] = {
+            "type": ENTRY_TYPE_ACCOUNT,
+            "hub": hub_coordinator,
+        }
+        await hass.config_entries.async_forward_entry_setups(entry, ACCOUNT_PLATFORMS)
+
+        if entry.data.get(CONF_CREATE_DASHBOARD, True):
+            await async_create_or_update_dashboard(hass)
         return True
 
     account_entry = get_account_entry(hass)
     creds = account_entry.data if account_entry else entry.data
 
-    session = async_get_clientsession(hass)
     client = JoukkoliikenneApiClient(
         session=session,
         api_key=creds[CONF_API_KEY],
-        region=creds[CONF_REGION],
         lang=creds.get(CONF_LANG, "fi"),
-        waltti_city=creds.get(CONF_WALTTI_CITY),
         waltti_client_id=creds.get(CONF_WALTTI_CLIENT_ID),
         waltti_client_secret=creds.get(CONF_WALTTI_CLIENT_SECRET),
     )
@@ -58,30 +89,29 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     stop_coordinator = StopUpdateCoordinator(hass, client, entry)
     await stop_coordinator.async_config_entry_first_refresh()
 
-    vehicle_coordinator: VehicleUpdateCoordinator | None = None
-    if entry.data.get(CONF_TRACK_VEHICLES, True) and creds.get(CONF_WALTTI_CLIENT_ID):
-        vehicle_coordinator = VehicleUpdateCoordinator(
-            hass, client, stop_coordinator, entry
-        )
-        await vehicle_coordinator.async_config_entry_first_refresh()
-
     hass.data[DOMAIN][entry.entry_id] = {
         "type": "stop",
         "stop": stop_coordinator,
-        "vehicles": vehicle_coordinator,
     }
+    await hass.config_entries.async_forward_entry_setups(entry, STOP_PLATFORMS)
 
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    if account_entry and account_entry.data.get(CONF_CREATE_DASHBOARD, True):
+        await async_create_or_update_dashboard(hass)
+
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload a config entry."""
     if entry.data.get(CONF_ENTRY_TYPE) == ENTRY_TYPE_ACCOUNT:
-        hass.data[DOMAIN].pop(entry.entry_id, None)
-        return True
+        unload_ok = await hass.config_entries.async_unload_platforms(
+            entry, ACCOUNT_PLATFORMS
+        )
+    else:
+        unload_ok = await hass.config_entries.async_unload_platforms(
+            entry, STOP_PLATFORMS
+        )
 
-    unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:
         hass.data[DOMAIN].pop(entry.entry_id, None)
     return unload_ok

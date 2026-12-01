@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime
 import math
 from typing import Any
@@ -12,16 +13,31 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .api import DigitransitApiError, DigitransitAuthError, JoukkoliikenneApiClient
+from .api import (
+    DigitransitApiError,
+    DigitransitAuthError,
+    JoukkoliikenneApiClient,
+    clean_stop_name,
+    haversine_km,
+)
 from .const import (
     CONF_DEPARTURES_COUNT,
+    CONF_ENTRY_TYPE,
+    CONF_FAVORITE_ROUTES,
+    CONF_REGION,
     CONF_ROUTE_FILTER,
     CONF_STOP_ID,
+    CONF_STOP_LAT,
+    CONF_STOP_LON,
+    CONF_TRACK_VEHICLES,
     CONF_WALK_TIME,
+    CONF_WALTTI_CITY,
     DOMAIN,
+    ENTRY_TYPE_STOP,
+    GLOBAL_MAP_INTERVAL,
     LOGGER,
     STOP_UPDATE_INTERVAL,
-    VEHICLE_UPDATE_INTERVAL,
+    WALTTI_CITIES,
 )
 
 
@@ -47,7 +63,8 @@ class StopUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def _async_update_data(self) -> dict[str, Any]:
         """Fetch and filter stop departures."""
         stop_id = self.config_entry.data[CONF_STOP_ID]
-        raw_count = self.config_entry.data.get(CONF_DEPARTURES_COUNT, 10)
+        region = self.config_entry.data.get(CONF_REGION, "finland")
+        raw_count = self.config_entry.data.get(CONF_DEPARTURES_COUNT, 8)
         walk_time = int(self.config_entry.data.get(CONF_WALK_TIME, 0))
         route_filter_str = self.config_entry.data.get(CONF_ROUTE_FILTER, "")
         allowed_routes = {
@@ -56,7 +73,9 @@ class StopUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         try:
             fetch_count = min(30, raw_count * 3) if allowed_routes else raw_count
-            stop_data = await self.client.get_stop_departures(stop_id, fetch_count)
+            stop_data = await self.client.get_stop_departures(
+                stop_id, region=region, number_of_departures=fetch_count
+            )
         except DigitransitAuthError as err:
             raise ConfigEntryAuthFailed("API-avain hylättiin") from err
         except DigitransitApiError as err:
@@ -69,6 +88,7 @@ class StopUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         active_route_ids: set[str] = set()
         route_name_map: dict[str, str] = {}
         trip_headsign_map: dict[str, str] = {}
+        discovered_routes: set[str] = set()
 
         for item in stop_data.get("stoptimesWithoutPatterns", []):
             route_info = item.get("trip", {}).get("route", {})
@@ -91,14 +111,15 @@ class StopUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             route_gtfs_id = route_info.get("gtfsId", "")
             headsign = item.get("headsign", "")
 
+            if short_name != "?":
+                discovered_routes.add(short_name)
+
             if trip_gtfs_id:
                 active_trip_ids.add(trip_gtfs_id)
-                stripped_trip = trip_gtfs_id.split(":", 1)[-1]
-                trip_headsign_map[stripped_trip] = headsign
+                trip_headsign_map[trip_gtfs_id.split(":", 1)[-1]] = headsign
             if route_gtfs_id:
                 active_route_ids.add(route_gtfs_id)
-                stripped_route = route_gtfs_id.split(":", 1)[-1]
-                route_name_map[stripped_route] = short_name
+                route_name_map[route_gtfs_id.split(":", 1)[-1]] = short_name
 
             processed_departures.append(
                 {
@@ -119,63 +140,249 @@ class StopUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 break
 
         return {
-            "stop_name": stop_data.get("name"),
+            "stop_name": clean_stop_name(self.config_entry.title),
+            "lat": stop_data.get("lat") or self.config_entry.data.get(CONF_STOP_LAT),
+            "lon": stop_data.get("lon") or self.config_entry.data.get(CONF_STOP_LON),
             "vehicle_mode": (stop_data.get("vehicleMode") or "BUS").lower(),
             "departures": processed_departures,
             "active_trip_ids": active_trip_ids,
             "active_route_ids": active_route_ids,
             "route_name_map": route_name_map,
             "trip_headsign_map": trip_headsign_map,
+            "discovered_routes": discovered_routes,
         }
 
 
-class VehicleUpdateCoordinator(DataUpdateCoordinator[list[dict[str, Any]]]):
-    """Coordinator polling Waltti GTFS-RT vehicle positions."""
+class GlobalHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
+    """Hub coordinator managing favorite vehicles (device_tracker) and area layers (geo_location)."""
 
     def __init__(
         self,
         hass: HomeAssistant,
         client: JoukkoliikenneApiClient,
-        stop_coordinator: StopUpdateCoordinator,
-        entry: ConfigEntry,
+        account_entry: ConfigEntry,
     ) -> None:
-        """Initialize vehicle coordinator."""
+        """Initialize hub coordinator."""
         super().__init__(
             hass,
             LOGGER,
-            name=f"{DOMAIN}_vehicles_{entry.entry_id}",
-            update_interval=VEHICLE_UPDATE_INTERVAL,
-            config_entry=entry,
+            name=f"{DOMAIN}_hub",
+            update_interval=GLOBAL_MAP_INTERVAL,
+            config_entry=account_entry,
         )
         self.client = client
-        self.stop_coordinator = stop_coordinator
+        self.account_entry = account_entry
+        self.layer_toggles: dict[str, bool] = {
+            "long_distance_trains": True,
+            "commuter_trains": False,
+            "cargo_trains": False,
+            "waltti_jyvaskyla": True,
+            "waltti_tampere": False,
+            "waltti_lahti": False,
+            "waltti_joensuu": False,
+            "waltti_oulu": False,
+            "all_areas": False,
+        }
+        self.selected_stop_filter: str = "Kaikki pysäkit"
+        self.selected_route_filter: str = "Kaikki linjat"
 
-    async def _async_update_data(self) -> list[dict[str, Any]]:
-        """Fetch vehicle locations matching the stop's active routes or trips."""
-        stop_state = self.stop_coordinator.data or {}
-        active_routes = stop_state.get("active_route_ids") or None
-        active_trips = stop_state.get("active_trip_ids") or None
-        route_name_map = stop_state.get("route_name_map", {})
-        trip_headsign_map = stop_state.get("trip_headsign_map", {})
+    @property
+    def favorite_routes(self) -> list[str]:
+        """Parse configured favorite route numbers/names."""
+        raw = self.account_entry.data.get(CONF_FAVORITE_ROUTES, "")
+        return [r.strip() for r in raw.split(",") if r.strip()]
 
-        if not active_routes and not active_trips:
-            return []
+    def get_available_stops(self) -> list[str]:
+        """Return clean names of all configured stops."""
+        names: list[str] = []
+        for entry in self.hass.config_entries.async_entries(DOMAIN):
+            if entry.data.get(CONF_ENTRY_TYPE) == ENTRY_TYPE_STOP:
+                names.append(clean_stop_name(entry.title))
+        return names
 
-        try:
-            vehicles = await self.client.get_vehicle_positions(
-                route_gtfs_ids=active_routes,
-                active_trip_ids=active_trips,
+    def get_available_routes(self) -> list[str]:
+        """Combine favorite routes and active routes discovered from stops."""
+        routes: list[str] = list(self.favorite_routes)
+        seen = {r.upper() for r in routes}
+        discovered = (self.data or {}).get("discovered_routes", set())
+        for r in sorted(discovered, key=lambda x: (not x.isdigit(), int(x) if x.isdigit() else x)):
+            if r.upper() not in seen:
+                routes.append(r)
+                seen.add(r.upper())
+        return routes
+
+    async def _async_update_data(self) -> dict[str, Any]:
+        """Fetch favorite vehicles and enabled regional layers in parallel."""
+        fav_set = {r.upper() for r in self.favorite_routes}
+        stop_filter = self.selected_stop_filter
+        route_filter = self.selected_route_filter.upper()
+
+        stop_routes: set[str] = set()
+        stop_trips: set[str] = set()
+        route_name_map: dict[str, str] = {}
+        trip_headsign_map: dict[str, str] = {}
+        route_to_stops: dict[str, list[str]] = {}
+        discovered_routes: set[str] = set()
+        ref_lat: float | None = None
+        ref_lon: float | None = None
+
+        domain_data = self.hass.data.get(DOMAIN, {})
+        for entry in self.hass.config_entries.async_entries(DOMAIN):
+            if entry.data.get(CONF_ENTRY_TYPE) != ENTRY_TYPE_STOP:
+                continue
+            clean_title = clean_stop_name(entry.title)
+            stop_bundle = domain_data.get(entry.entry_id)
+            if not stop_bundle or "stop" not in stop_bundle:
+                continue
+            sdata = stop_bundle["stop"].data or {}
+            discovered_routes.update(sdata.get("discovered_routes") or set())
+
+            if not entry.data.get(CONF_TRACK_VEHICLES, True):
+                continue
+
+            # Jos käyttäjä on valinnut tietyn pysäkin pudotusvalikosta, suodatetaan sen mukaan
+            if stop_filter != "Kaikki pysäkit" and clean_title != stop_filter:
+                continue
+
+            s_routes = sdata.get("active_route_ids") or set()
+            s_trips = sdata.get("active_trip_ids") or set()
+            stop_routes.update(s_routes)
+            stop_trips.update(s_trips)
+            route_name_map.update(sdata.get("route_name_map") or {})
+            trip_headsign_map.update(sdata.get("trip_headsign_map") or {})
+
+            for r_short in sdata.get("discovered_routes") or set():
+                route_to_stops.setdefault(r_short.upper(), [])
+                if clean_title not in route_to_stops[r_short.upper()]:
+                    route_to_stops[r_short.upper()].append(clean_title)
+
+            if ref_lat is None and sdata.get("lat") is not None:
+                ref_lat = sdata["lat"]
+                ref_lon = sdata["lon"]
+
+        all_on = self.layer_toggles.get("all_areas", False)
+        want_long = all_on or self.layer_toggles.get("long_distance_trains", False)
+        want_commuter = all_on or self.layer_toggles.get("commuter_trains", False)
+        want_cargo = all_on or self.layer_toggles.get("cargo_trains", False)
+
+        active_waltti_cities: set[str] = set()
+        default_city = self.account_entry.data.get(CONF_WALTTI_CITY)
+        if default_city:
+            active_waltti_cities.add(default_city)
+        for city_key in WALTTI_CITIES:
+            if all_on or self.layer_toggles.get(f"waltti_{city_key}", False):
+                active_waltti_cities.add(city_key)
+
+        tasks = []
+        task_tags = []
+
+        if want_long or want_commuter or want_cargo or fav_set or route_filter != "KAIKKI LINJAT":
+            rail_favs = set(fav_set)
+            if route_filter != "KAIKKI LINJAT":
+                rail_favs.add(route_filter)
+            tasks.append(
+                self.client.get_digitraffic_trains(
+                    include_long_distance=want_long,
+                    include_commuter=want_commuter,
+                    include_cargo=want_cargo,
+                    favorite_routes=rail_favs if rail_favs else None,
+                )
             )
-        except DigitransitAuthError as err:
-            raise ConfigEntryAuthFailed("Waltti-tunnukset hylättiin") from err
-        except Exception as err:
-            raise UpdateFailed(f"GTFS-RT haku epäonnistui: {err}") from err
+            task_tags.append(("rail", None))
 
-        for veh in vehicles:
-            r_id = veh.get("route_id", "")
-            t_id = veh.get("trip_id", "")
-            veh["route"] = route_name_map.get(r_id, r_id)
-            if not veh.get("headsign") and t_id in trip_headsign_map:
-                veh["headsign"] = trip_headsign_map[t_id]
+        for city in active_waltti_cities:
+            tasks.append(self.client.get_waltti_vehicles(city))
+            task_tags.append(("waltti", city))
 
-        return vehicles[:5]
+        results = await asyncio.gather(*tasks, return_exceptions=True)
+
+        favorite_vehicles: list[dict[str, Any]] = []
+        global_vehicles: dict[str, dict[str, Any]] = {}
+
+        stripped_stop_routes = {x.split(":", 1)[-1] for x in stop_routes}
+        stripped_stop_trips = {x.split(":", 1)[-1] for x in stop_trips}
+
+        for (source_type, city), res in zip(task_tags, results):
+            if isinstance(res, Exception):
+                LOGGER.debug("Layer fetch error (%s/%s): %s", source_type, city, res)
+                continue
+
+            if source_type == "rail":
+                for tr in res:
+                    r_upper = tr["route"].upper()
+                    tr["display_title"] = f"{tr['mode_label']} {tr['route']} — {tr['headsign']}".strip(" —")
+
+                    is_fav = bool(
+                        fav_set
+                        and (
+                            r_upper in fav_set
+                            or tr["id"] in fav_set
+                            or any(f in r_upper for f in fav_set)
+                        )
+                    )
+                    matches_route_select = (
+                        route_filter == "KAIKKI LINJAT" or route_filter in r_upper
+                    )
+
+                    if (is_fav or route_filter != "KAIKKI LINJAT") and matches_route_select:
+                        favorite_vehicles.append(tr)
+
+                    cat = tr.get("category")
+                    if (
+                        (want_long and cat == "Long-distance")
+                        or (want_commuter and cat == "Commuter")
+                        or (want_cargo and cat == "Cargo")
+                    ):
+                        global_vehicles[tr["uid"]] = tr
+
+            elif source_type == "waltti":
+                city_layer_enabled = all_on or self.layer_toggles.get(
+                    f"waltti_{city}", False
+                )
+                for veh in res:
+                    r_id = veh.get("route_id", "")
+                    t_id = veh.get("trip_id", "")
+                    short_route = route_name_map.get(r_id, r_id)
+                    veh["route"] = short_route
+                    if not veh.get("headsign") and t_id in trip_headsign_map:
+                        veh["headsign"] = trip_headsign_map[t_id]
+
+                    matched_stops = route_to_stops.get(short_route.upper(), [])
+                    veh["stops"] = matched_stops
+                    headsign_clean = (veh.get("headsign") or "").title()
+                    veh["display_title"] = (
+                        f"Bussi {short_route} — {headsign_clean}"
+                        if headsign_clean
+                        else f"Bussi {short_route}"
+                    )
+
+                    is_stop_match = (
+                        r_id in stripped_stop_routes or t_id in stripped_stop_trips
+                    )
+                    is_fav_match = (
+                        stop_filter == "Kaikki pysäkit"
+                        and bool(fav_set and short_route.upper() in fav_set)
+                    )
+                    matches_route_select = (
+                        route_filter == "KAIKKI LINJAT"
+                        or short_route.upper() == route_filter
+                    )
+
+                    if (is_stop_match or is_fav_match) and matches_route_select:
+                        favorite_vehicles.append(veh)
+
+                    if city_layer_enabled:
+                        global_vehicles[veh["uid"]] = veh
+
+        if ref_lat is not None and ref_lon is not None:
+            for v in favorite_vehicles:
+                v["distance_km"] = round(
+                    haversine_km(ref_lat, ref_lon, v["latitude"], v["longitude"]), 2
+                )
+            favorite_vehicles.sort(key=lambda x: x.get("distance_km", 9999.0))
+
+        return {
+            "favorites": favorite_vehicles[:12],
+            "global": global_vehicles,
+            "discovered_routes": discovered_routes,
+        }

@@ -7,7 +7,10 @@ LOGGER: Logger = getLogger(__package__)
 
 DOMAIN = "joukkoliikenne"
 NAME = "Joukkoliikenne"
-ATTRIBUTION = "Data: Digitransit & Waltti Open Data"
+ATTRIBUTION = "Data: Digitransit, Waltti Open Data & Fintraffic Digitraffic"
+
+STATIC_URL_PATH = "/joukkoliikenne_static"
+DASHBOARD_URL_PATH = "joukkoliikenne"
 
 ENTRY_TYPE_ACCOUNT = "account"
 ENTRY_TYPE_STOP = "stop"
@@ -17,10 +20,14 @@ CONF_API_KEY = "api_key"
 CONF_WALTTI_CLIENT_ID = "waltti_client_id"
 CONF_WALTTI_CLIENT_SECRET = "waltti_client_secret"
 CONF_WALTTI_CITY = "waltti_city"
+CONF_FAVORITE_ROUTES = "favorite_routes"
+CONF_CREATE_DASHBOARD = "create_dashboard"
 CONF_REGION = "region"
 CONF_LANG = "lang"
 CONF_STOP_ID = "stop_id"
 CONF_STOP_NAME = "stop_name"
+CONF_STOP_LAT = "stop_lat"
+CONF_STOP_LON = "stop_lon"
 CONF_DEPARTURES_COUNT = "departures_count"
 CONF_ROUTE_FILTER = "route_filter"
 CONF_WALK_TIME = "walk_time"
@@ -37,6 +44,7 @@ ROUTING_ENDPOINTS = {
 }
 
 GEOCODING_ENDPOINT = "https://api.digitransit.fi/geocoding/v1/search"
+DIGITRAFFIC_GRAPHQL_ENDPOINT = "https://rata.digitraffic.fi/api/v2/graphql/graphql"
 
 WALTTI_CITIES = {
     "jyvaskyla": "Jyväskylä (Linkki)",
@@ -47,4 +55,4 @@ WALTTI_CITIES = {
 }
 
 STOP_UPDATE_INTERVAL = timedelta(seconds=45)
-VEHICLE_UPDATE_INTERVAL = timedelta(seconds=5)
+GLOBAL_MAP_INTERVAL = timedelta(seconds=10)

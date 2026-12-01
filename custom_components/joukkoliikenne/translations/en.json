@@ -2,39 +2,40 @@
   "config": {
     "step": {
       "account": {
-        "title": "Phase 1: API Keys and Transit Region",
-        "description": "Enter your API keys once. After saving, you can add stops directly without re-entering credentials.",
+        "title": "Phase 1: API Keys, Favorites & Dashboard",
+        "description": "Enter your API keys once. Afterwards you can add stops and railway stations across multiple regions without re-entering credentials.",
         "data": {
           "api_key": "Digitransit API key (required)",
-          "region": "Transit region",
-          "waltti_city": "Waltti city (for live bus map tracking)",
-          "waltti_client_id": "Waltti Client ID (optional, map tracking)",
-          "waltti_client_secret": "Waltti Client Secret (optional, map tracking)",
+          "waltti_city": "Primary Waltti city",
+          "waltti_client_id": "Waltti Client ID (optional, live buses)",
+          "waltti_client_secret": "Waltti Client Secret (optional, live buses)",
+          "favorite_routes": "Favorite routes (comma-separated, e.g. 15, 27, IC 65)",
+          "create_dashboard": "Auto-create Joukkoliikenne sidebar dashboard",
           "lang": "Language"
         }
       },
       "search_stop": {
-        "title": "Search for a stop",
+        "title": "Search for a stop or railway station",
         "data": {
-          "feed_id": "Transit operator / feed (optional)",
-          "search_term": "Stop name or stop code"
+          "region": "Transit region",
+          "search_term": "Stop or station name / code"
         }
       },
       "select_stop": {
         "title": "Stop settings",
         "data": {
-          "stop_id": "Select stop",
+          "stop_id": "Select stop or station",
           "departures_count": "Number of departures to display",
-          "route_filter": "Route filter (comma-separated, e.g. 27, 14 — empty = all)",
+          "route_filter": "Route filter (e.g. 15, 27 — empty = all)",
           "walk_time": "Walking time to stop (minutes)",
-          "track_vehicles": "Show buses for these routes on the map (GTFS-RT)"
+          "track_vehicles": "Show vehicles for these routes on the favorites map"
         }
       }
     },
     "error": {
       "invalid_auth": "Digitransit API key was rejected.",
       "cannot_connect": "Failed to connect to the Digitransit API.",
-      "no_stops_found": "No stops found matching your search."
+      "no_stops_found": "No stops or stations found matching your search."
     },
     "abort": {
       "account_invalid_auth": "The saved Digitransit API key is no longer valid. Update it via Configure on 'API-avaimet ja asetukset'.",
@@ -47,15 +48,17 @@
         "title": "Configure settings",
         "data": {
           "api_key": "Digitransit API key",
-          "region": "Transit region",
-          "waltti_city": "Waltti city",
+          "waltti_city": "Primary Waltti city",
           "waltti_client_id": "Waltti Client ID",
           "waltti_client_secret": "Waltti Client Secret",
+          "favorite_routes": "Favorite routes (e.g. 15, 27, IC 65)",
+          "create_dashboard": "Auto-create / update Joukkoliikenne dashboard",
           "lang": "Language",
+          "stop_name": "Stop display name",
           "departures_count": "Number of departures to display",
-          "route_filter": "Route filter (e.g. 27, 14)",
+          "route_filter": "Route filter (e.g. 15, 27)",
           "walk_time": "Walking time to stop (minutes)",
-          "track_vehicles": "Show buses on the map"
+          "track_vehicles": "Show vehicles on the favorites map"
         }
       }
     },

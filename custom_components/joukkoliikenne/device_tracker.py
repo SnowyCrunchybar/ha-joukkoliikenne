@@ -1,4 +1,4 @@
-"""Device tracker platform for live bus/tram positions on the map."""
+"""Device tracker platform for favorite & approaching vehicles on the map."""
 
 from __future__ import annotations
 
@@ -9,10 +9,10 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import ATTRIBUTION, CONF_ENTRY_TYPE, DOMAIN, ENTRY_TYPE_ACCOUNT
-from .coordinator import VehicleUpdateCoordinator
+from .const import ATTRIBUTION, CONF_ENTRY_TYPE, DOMAIN, ENTRY_TYPE_ACCOUNT, STATIC_URL_PATH
+from .coordinator import GlobalHubCoordinator
 
-MAX_TRACKED_VEHICLES = 5
+MAX_FAVORITE_SLOTS = 12
 
 
 async def async_setup_entry(
@@ -20,64 +20,83 @@ async def async_setup_entry(
     entry: ConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Set up live vehicle device trackers."""
-    if entry.data.get(CONF_ENTRY_TYPE) == ENTRY_TYPE_ACCOUNT:
+    """Set up favorite vehicle trackers from the account hub."""
+    if entry.data.get(CONF_ENTRY_TYPE) != ENTRY_TYPE_ACCOUNT:
         return
-    coordinator: VehicleUpdateCoordinator | None = hass.data[DOMAIN][entry.entry_id][
-        "vehicles"
-    ]
-    if coordinator is None:
-        return
-
+    hub: GlobalHubCoordinator = hass.data[DOMAIN][entry.entry_id]["hub"]
     async_add_entities(
         [
-            JoukkoliikenneVehicleTracker(coordinator, entry, idx)
-            for idx in range(MAX_TRACKED_VEHICLES)
+            JoukkoliikenneFavoriteTracker(hub, entry, idx)
+            for idx in range(MAX_FAVORITE_SLOTS)
         ]
     )
 
 
-class JoukkoliikenneVehicleTracker(
-    CoordinatorEntity[VehicleUpdateCoordinator], TrackerEntity
+class JoukkoliikenneFavoriteTracker(
+    CoordinatorEntity[GlobalHubCoordinator], TrackerEntity
 ):
-    """Tracker entity displaying a live vehicle on the Home Assistant map."""
+    """Tracker entity displaying a favorite or approaching bus/train with custom SVG icon."""
 
     _attr_attribution = ATTRIBUTION
-    _attr_icon = "mdi:bus-marker"
 
     def __init__(
         self,
-        coordinator: VehicleUpdateCoordinator,
+        coordinator: GlobalHubCoordinator,
         entry: ConfigEntry,
         slot_index: int,
     ) -> None:
-        """Initialize vehicle slot tracker."""
+        """Initialize favorite tracker slot."""
         super().__init__(coordinator)
         self._slot = slot_index
-        self._entry_title = entry.title
-        self._attr_unique_id = f"{entry.entry_id}_vehicle_{slot_index + 1}"
+        self._attr_unique_id = f"{entry.entry_id}_suosikki_{slot_index + 1}"
+        self.entity_id = f"device_tracker.joukkoliikenne_suosikki_{slot_index + 1}"
 
     @property
     def _vehicle(self) -> dict[str, Any] | None:
-        vehicles = self.coordinator.data or []
-        if self._slot < len(vehicles):
-            return vehicles[self._slot]
+        favs = (self.coordinator.data or {}).get("favorites", [])
+        if self._slot < len(favs):
+            return favs[self._slot]
         return None
 
     @property
     def name(self) -> str:
-        """Dynamic entity name showing route and destination when active."""
+        """Show clear vehicle type, route, and destination on the map marker."""
         if self._vehicle:
-            route = self._vehicle.get("route") or ""
-            headsign = self._vehicle.get("headsign") or ""
-            label = f"{route} {headsign}".strip()
-            if label:
-                return f"{label} ({self._entry_title} #{self._slot + 1})"
-        return f"{self._entry_title} auto {self._slot + 1}"
+            return self._vehicle.get("display_title") or f"Ajoneuvo {self._slot + 1}"
+        return f"Vapaa vuoropaikka {self._slot + 1}"
+
+    @property
+    def icon(self) -> str:
+        """Return MDI icon matching vehicle mode."""
+        mode = (self._vehicle or {}).get("mode", "bus")
+        return {
+            "bus": "mdi:bus",
+            "train": "mdi:train",
+            "cargo": "mdi:train-car-box",
+            "tram": "mdi:tram",
+            "subway": "mdi:subway",
+            "ferry": "mdi:ferry",
+        }.get(mode, "mdi:bus")
+
+    @property
+    def entity_picture(self) -> str | None:
+        """Return custom SVG map pin for bus, train, cargo, tram, subway, or ferry."""
+        if not self._vehicle:
+            return None
+        mode = self._vehicle.get("mode", "bus")
+        svg_file = {
+            "bus": "bus.svg",
+            "train": "train.svg",
+            "cargo": "cargo.svg",
+            "tram": "tram.svg",
+            "subway": "subway.svg",
+            "ferry": "ferry.svg",
+        }.get(mode, "bus.svg")
+        return f"{STATIC_URL_PATH}/{svg_file}"
 
     @property
     def available(self) -> bool:
-        """Entity is available only when an active vehicle occupies this slot."""
+        """Available only when an active vehicle occupies this slot."""
         return super().available and self._vehicle is not None
 
     @property
@@ -87,25 +106,24 @@ class JoukkoliikenneVehicleTracker(
 
     @property
     def latitude(self) -> float | None:
-        """Return latitude of the vehicle."""
         return self._vehicle["latitude"] if self._vehicle else None
 
     @property
     def longitude(self) -> float | None:
-        """Return longitude of the vehicle."""
         return self._vehicle["longitude"] if self._vehicle else None
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        """Return route, destination, speed, heading, and vehicle ID."""
         if not self._vehicle:
             return {}
         return {
+            "area": self._vehicle.get("area"),
+            "mode": self._vehicle.get("mode_label"),
             "route": self._vehicle.get("route"),
             "headsign": self._vehicle.get("headsign"),
-            "route_id": self._vehicle.get("route_id"),
-            "trip_id": self._vehicle.get("trip_id"),
-            "license_plate": self._vehicle.get("license_plate"),
+            "stops": self._vehicle.get("stops"),
+            "distance_km": self._vehicle.get("distance_km"),
             "speed_kmh": self._vehicle.get("speed_kmh"),
             "bearing": self._vehicle.get("bearing"),
+            "license_plate": self._vehicle.get("license_plate"),
         }
