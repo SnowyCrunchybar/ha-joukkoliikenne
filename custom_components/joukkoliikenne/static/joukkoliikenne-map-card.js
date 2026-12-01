@@ -239,10 +239,16 @@ class JoukkoliikenneMapCard extends HTMLElement {
     const zoom = this._config.zoom || 7;
 
     this._map = window.L.map(mapEl, { zoomControl: true }).setView([lat, lon], zoom);
-    window.L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
-      attribution: "&copy; OpenStreetMap &copy; CARTO",
+    window.L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: "&copy; OpenStreetMap contributors",
       maxZoom: 19,
     }).addTo(this._map);
+
+    const tilePane = mapEl.querySelector(".leaflet-tile-pane");
+    if (tilePane) {
+      tilePane.style.filter =
+        "invert(100%) hue-rotate(180deg) brightness(0.92) contrast(1.05)";
+    }
 
     this._markersLayer = window.L.layerGroup().addTo(this._map);
     this._leafletReady = true;
