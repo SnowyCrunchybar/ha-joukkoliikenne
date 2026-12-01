@@ -23,7 +23,6 @@ from .const import (
     DOMAIN,
     ENTRY_TYPE_STOP,
     LOGGER,
-    STATIC_URL_PATH,
 )
 
 
@@ -85,7 +84,7 @@ async def async_create_or_update_dashboard(hass: HomeAssistant) -> None:
 
 
 def _build_dashboard_config(hass: HomeAssistant) -> dict[str, Any]:
-    """Build fullscreen map view with floating filter buttons on top + Favorites view."""
+    """Build two-tab Lovelace configuration: 1) Suosikit, 2) Alueet & Kartta (fullscreen)."""
     stop_entries = [
         e
         for e in hass.config_entries.async_entries(DOMAIN)
@@ -105,7 +104,9 @@ def _build_dashboard_config(hass: HomeAssistant) -> dict[str, Any]:
             "| Linja | Määränpää | Lähtee | Min |\n"
             "| :--- | :--- | :--- | :--- |\n"
             "{% for d in s.attributes.departures %}\n"
-            "| **{{ d.route }}** | {{ d.headsign }} | {{ d.realtime_departure }} | {{ d.minutes }} min |\n"
+            "{% set dep_time = d.get('realtime_departure') or d.get('scheduled_departure') or '-' %}\n"
+            "{% set mins = d.get('minutes') if d.get('minutes') is not none else '-' %}\n"
+            "| **{{ d.get('route', '?') }}** | {{ d.get('headsign', '') }} | {{ dep_time }} | {{ mins }} min |\n"
             "{% endfor %}\n"
             "{% else %}\n"
             "Ei tulevia lähtöjä seuraavan 12 tunnin aikana.\n"
@@ -119,23 +120,8 @@ def _build_dashboard_config(hass: HomeAssistant) -> dict[str, Any]:
             }
         )
 
-    tab_fullscreen_map = {
-        "title": "Kartta",
-        "path": "kartta",
-        "icon": "mdi:map",
-        "panel": True,
-        "cards": [
-            {
-                "type": "custom:joukkoliikenne-map-card",
-                "lat": 62.2426,
-                "lon": 25.7473,
-                "zoom": 7,
-            }
-        ],
-    }
-
     tab_favorites = {
-        "title": "Suosikit & Pysäkit",
+        "title": "Suosikit",
         "path": "suosikit",
         "icon": "mdi:star",
         "cards": [
@@ -158,6 +144,21 @@ def _build_dashboard_config(hass: HomeAssistant) -> dict[str, Any]:
         ],
     }
 
+    tab_fullscreen_map = {
+        "title": "Alueet & Kartta",
+        "path": "alueet-kartta",
+        "icon": "mdi:map",
+        "panel": True,
+        "cards": [
+            {
+                "type": "custom:joukkoliikenne-map-card",
+                "lat": 62.2426,
+                "lon": 25.7473,
+                "zoom": 7,
+            }
+        ],
+    }
+
     return {
-        "views": [tab_fullscreen_map, tab_favorites],
+        "views": [tab_favorites, tab_fullscreen_map],
     }

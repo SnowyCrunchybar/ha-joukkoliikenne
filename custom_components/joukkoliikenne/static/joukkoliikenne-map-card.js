@@ -5,6 +5,7 @@ class JoukkoliikenneMapCard extends HTMLElement {
     this._hass = null;
     this._config = {};
     this._activeFilter = "all";
+    this._selectedCity = "all_cities";
     this._map = null;
     this._markersLayer = null;
     this._leafletReady = false;
@@ -66,7 +67,7 @@ class JoukkoliikenneMapCard extends HTMLElement {
           padding: 8px 13px;
           border-radius: 999px;
           border: 1px solid rgba(255,255,255,0.22);
-          background: rgba(24, 28, 36, 0.86);
+          background: rgba(24, 28, 36, 0.88);
           color: #ffffff;
           font-size: 13px;
           font-weight: 600;
@@ -77,7 +78,7 @@ class JoukkoliikenneMapCard extends HTMLElement {
         }
         .filter-pill:hover {
           transform: translateY(-1px);
-          background: rgba(38, 44, 56, 0.94);
+          background: rgba(38, 44, 56, 0.96);
         }
         .filter-pill.active {
           background: #007AC9;
@@ -89,15 +90,28 @@ class JoukkoliikenneMapCard extends HTMLElement {
           height: 18px;
           border-radius: 50%;
         }
+        .area-select {
+          pointer-events: auto;
+          padding: 8px 12px;
+          border-radius: 999px;
+          border: 1px solid rgba(255,255,255,0.22);
+          background: rgba(24, 28, 36, 0.9);
+          color: #ffffff;
+          font-size: 13px;
+          font-weight: 600;
+          cursor: pointer;
+          backdrop-filter: blur(8px);
+          box-shadow: 0 4px 14px rgba(0,0,0,0.35);
+        }
         .footnote-badge {
           position: absolute;
           bottom: 14px;
           left: 12px;
-          max-width: min(520px, calc(100% - 24px));
+          max-width: min(540px, calc(100% - 24px));
           z-index: 500;
           padding: 7px 12px;
           border-radius: 10px;
-          background: rgba(20, 24, 32, 0.84);
+          background: rgba(20, 24, 32, 0.86);
           color: #d6dce6;
           font-size: 11.5px;
           line-height: 1.35;
@@ -110,7 +124,7 @@ class JoukkoliikenneMapCard extends HTMLElement {
           margin-left: auto;
           padding: 7px 12px;
           border-radius: 999px;
-          background: rgba(20, 24, 32, 0.84);
+          background: rgba(20, 24, 32, 0.88);
           color: #9ec5e8;
           font-size: 12px;
           font-weight: 600;
@@ -127,6 +141,14 @@ class JoukkoliikenneMapCard extends HTMLElement {
           <button class="filter-pill" data-filter="long_distance">Kaukojunat</button>
           <button class="filter-pill" data-filter="commuter">Lähijunat</button>
           <button class="filter-pill" data-filter="cargo"><img src="/joukkoliikenne_static/cargo.svg" alt=""/>Tavarajunat²</button>
+          <select class="area-select" id="city-select" aria-label="Waltti-alue">
+            <option value="all_cities">Kaikki Waltti-alueet</option>
+            <option value="Jyväskylä">Jyväskylä (Linkki)</option>
+            <option value="Tampere">Tampere (Nysse)</option>
+            <option value="Lahti">Lahti (LSL)</option>
+            <option value="Joensuu">Joensuu (JOJO)</option>
+            <option value="Oulu">Oulu (OSL)</option>
+          </select>
           <span class="count-badge" id="vehicle-count">0 ajoneuvoa</span>
         </div>
         <div id="map"></div>
@@ -144,6 +166,14 @@ class JoukkoliikenneMapCard extends HTMLElement {
         this._updateMarkers();
       });
     });
+
+    const citySel = this.shadowRoot.getElementById("city-select");
+    if (citySel) {
+      citySel.addEventListener("change", (ev) => {
+        this._selectedCity = ev.target.value || "all_cities";
+        this._updateMarkers();
+      });
+    }
 
     this._ensureLeaflet();
   }
@@ -223,6 +253,14 @@ class JoukkoliikenneMapCard extends HTMLElement {
   _matchesFilter(attrs) {
     const mode = attrs.mode || "bus";
     const category = attrs.category || "";
+    const area = attrs.area || "";
+
+    if (mode === "bus" && this._selectedCity !== "all_cities") {
+      if (!area.toLowerCase().includes(this._selectedCity.toLowerCase())) {
+        return false;
+      }
+    }
+
     if (this._activeFilter === "all") {
       return mode !== "cargo";
     }

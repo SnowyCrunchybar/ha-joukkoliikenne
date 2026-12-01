@@ -288,7 +288,7 @@ class JoukkoliikenneApiClient:
 
         headers = {
             "Accept-Encoding": "gzip",
-            "Digitraffic-User": "ha-joukkoliikenne/0.2.4",
+            "Digitraffic-User": "ha-joukkoliikenne/0.2.5",
         }
         try:
             loc_resp, tr_resp = await asyncio.gather(
