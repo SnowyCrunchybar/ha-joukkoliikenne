@@ -172,7 +172,7 @@ class StopUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
 
 class GlobalHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
-    """Hub coordinator managing favorite vehicles (device_tracker) and area layers (geo_location)."""
+    """Hub coordinator managing favorite vehicles (device_tracker) and live map vehicles."""
 
     def __init__(
         self,

@@ -7,7 +7,7 @@ LOGGER: Logger = getLogger(__package__)
 
 DOMAIN = "joukkoliikenne"
 NAME = "Joukkoliikenne"
-VERSION = "0.3.1"
+VERSION = "0.4.0"
 ATTRIBUTION = "Data: Digitransit, Waltti Open Data, Nysse, Föli, HSL HFP & Fintraffic Digitraffic"
 
 STATIC_URL_PATH = "/joukkoliikenne_static"
@@ -48,7 +48,7 @@ GEOCODING_ENDPOINT = "https://api.digitransit.fi/geocoding/v1/search"
 DIGITRAFFIC_LOCATIONS_ENDPOINT = "https://rata.digitraffic.fi/api/v1/train-locations/latest/"
 DIGITRAFFIC_TRAINS_ENDPOINT = "https://rata.digitraffic.fi/api/v1/trains/latest/"
 FOLI_VEHICLE_POSITIONS_ENDPOINT = "https://data.foli.fi/gtfs-rt/vehiclepositions"
-TAMPERE_WALTTI_VP_ENDPOINT = "https://waltti.publictransport.tampere.fi/gtfsrealtime/v1.0/feed/vehicleposition"
+NYSSE_VEHICLE_ACTIVITY_ENDPOINT = "https://data.itsfactory.fi/journeys/api/1/vehicle-activity"
 HSL_MQTT_HOST = "mqtt.hsl.fi"
 HSL_MQTT_PORT = 8883
 HSL_HFP_TOPIC = "/hfp/v2/journey/ongoing/vp/#"

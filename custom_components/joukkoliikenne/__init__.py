@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 from pathlib import Path
+import voluptuous as vol
+
+from homeassistant.components import websocket_api
 from homeassistant.components.frontend import add_extra_js_url
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import JoukkoliikenneApiClient
@@ -20,6 +24,7 @@ from .const import (
     CONF_WALTTI_CLIENT_SECRET,
     DOMAIN,
     ENTRY_TYPE_ACCOUNT,
+    LOGGER,
     STATIC_URL_PATH,
     VERSION,
 )
@@ -28,7 +33,6 @@ from .dashboard import async_create_or_update_dashboard
 
 ACCOUNT_PLATFORMS: list[Platform] = [
     Platform.DEVICE_TRACKER,
-    Platform.GEO_LOCATION,
     Platform.SELECT,
     Platform.SWITCH,
 ]
@@ -43,9 +47,46 @@ def get_account_entry(hass: HomeAssistant) -> ConfigEntry | None:
     return None
 
 
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "joukkoliikenne/vehicles",
+    }
+)
+@callback
+def ws_get_vehicles(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict,
+) -> None:
+    """Return live map vehicles directly via WebSocket without bloating HA entity registry."""
+    vehicles: list[dict] = []
+    domain_data = hass.data.get(DOMAIN, {})
+    for bundle in domain_data.values():
+        if isinstance(bundle, dict) and "hub" in bundle:
+            hub: GlobalHubCoordinator = bundle["hub"]
+            global_map = (hub.data or {}).get("global") or {}
+            vehicles.extend(global_map.values())
+            break
+    connection.send_result(msg["id"], {"vehicles": vehicles})
+
+
+async def _async_cleanup_legacy_geo_entities(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Remove legacy geo_location entities created by older versions (<0.4.0)."""
+    ent_reg = er.async_get(hass)
+    entries = er.async_entries_for_config_entry(ent_reg, entry.entry_id)
+    removed = 0
+    for ent in entries:
+        if ent.domain == "geo_location":
+            ent_reg.async_remove(ent.entity_id)
+            removed += 1
+    if removed:
+        LOGGER.info("Siivottiin %d vanhaa joukkoliikenne geo_location -entiteettiä rekisteristä", removed)
+
+
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:
-    """Set up static paths and custom Lovelace map card JS."""
+    """Set up static paths, WebSocket API, and custom Lovelace map card JS."""
     hass.data.setdefault(DOMAIN, {})
+    websocket_api.async_register_command(hass, ws_get_vehicles)
     www_path = Path(__file__).parent / "www"
     if www_path.is_dir():
         await hass.http.async_register_static_paths(
@@ -61,6 +102,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     session = async_get_clientsession(hass)
 
     if entry.data.get(CONF_ENTRY_TYPE) == ENTRY_TYPE_ACCOUNT:
+        await _async_cleanup_legacy_geo_entities(hass, entry)
         client = JoukkoliikenneApiClient(
             session=session,
             api_key=entry.data[CONF_API_KEY],

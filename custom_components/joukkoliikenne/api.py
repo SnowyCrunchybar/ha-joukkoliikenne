@@ -1,4 +1,4 @@
-"""Async API client for Digitransit, Waltti GTFS-RT, Tampere Waltti, Föli, HSL HFP MQTT, and Digitraffic Rail."""
+"""Async API client for Digitransit, Waltti GTFS-RT, Nysse Journeys API, Föli, HSL HFP MQTT, and Digitraffic Rail."""
 
 from __future__ import annotations
 
@@ -22,8 +22,8 @@ from .const import (
     HSL_MQTT_HOST,
     HSL_MQTT_PORT,
     LOGGER,
+    NYSSE_VEHICLE_ACTIVITY_ENDPOINT,
     ROUTING_ENDPOINTS,
-    TAMPERE_WALTTI_VP_ENDPOINT,
     VERSION,
     WALTTI_CITIES,
 )
@@ -210,15 +210,14 @@ class JoukkoliikenneApiClient:
         route_gtfs_ids: set[str] | None = None,
         active_trip_ids: set[str] | None = None,
     ) -> list[dict[str, Any]]:
-        """Fetch and decode Waltti GTFS-RT VehiclePosition feed for one city (including Tampere)."""
+        """Fetch and decode Waltti (or Nysse) vehicle feed for one city."""
+        if city == "tampere":
+            return await self.get_nysse_vehicles()
+
         if not self._waltti_client_id or not self._waltti_client_secret:
             return []
 
-        if city == "tampere":
-            url = TAMPERE_WALTTI_VP_ENDPOINT
-        else:
-            url = f"https://data.waltti.fi/{city}/api/gtfsrealtime/v1.0/feed/vehicleposition"
-
+        url = f"https://data.waltti.fi/{city}/api/gtfsrealtime/v1.0/feed/vehicleposition"
         auth = aiohttp.BasicAuth(self._waltti_client_id, self._waltti_client_secret)
 
         try:
@@ -263,22 +262,18 @@ class JoukkoliikenneApiClient:
                 if trip_id not in stripped_trips and route_id not in stripped_routes:
                     continue
 
-            is_tampere_tram = city == "tampere" and route_id in ("1", "3")
-            mode = "tram" if is_tampere_tram else "bus"
-            mode_label = "Ratikka" if is_tampere_tram else "Bussi"
-
             vehicles.append(
                 {
-                    "uid": f"waltti_{city}_{veh_id}_{trip_id}",
+                    "uid": f"waltti_{city}_{veh_id}",
                     "id": veh_id,
-                    "mode": mode,
-                    "mode_label": mode_label,
+                    "mode": "bus",
+                    "mode_label": "Bussi",
                     "area": city_label,
                     "route": route_id,
                     "headsign": headsign,
                     "trip_id": trip_id,
                     "route_id": route_id,
-                    "category": mode_label,
+                    "category": "Bussi",
                     "latitude": veh.position.latitude,
                     "longitude": veh.position.longitude,
                     "bearing": veh.position.bearing
@@ -286,6 +281,81 @@ class JoukkoliikenneApiClient:
                     else None,
                     "speed_kmh": round(veh.position.speed * 3.6, 1)
                     if veh.position.HasField("speed")
+                    else None,
+                }
+            )
+        return vehicles
+
+    async def get_nysse_vehicles(self) -> list[dict[str, Any]]:
+        """Fetch live Nysse (Tampere) buses and trams via ITS Factory Journeys JSON API."""
+        params = {"exclude-fields": "monitoredVehicleJourney.onwardCalls"}
+        try:
+            async with self._session.get(
+                NYSSE_VEHICLE_ACTIVITY_ENDPOINT,
+                params=params,
+                timeout=aiohttp.ClientTimeout(total=12),
+            ) as resp:
+                if resp.status != 200:
+                    LOGGER.debug("Nysse vehicle-activity HTTP %s", resp.status)
+                    return []
+                payload = await resp.json()
+        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as err:
+            LOGGER.debug("Nysse fetch error: %s", err)
+            return []
+
+        body = payload.get("body") if isinstance(payload, dict) else []
+        if not isinstance(body, list):
+            return []
+
+        vehicles: list[dict[str, Any]] = []
+        for item in body:
+            mvj = item.get("monitoredVehicleJourney") or {}
+            loc = mvj.get("vehicleLocation") or {}
+            lat_raw = loc.get("latitude")
+            lon_raw = loc.get("longitude")
+            if lat_raw is None or lon_raw is None:
+                continue
+
+            try:
+                lat = float(lat_raw)
+                lon = float(lon_raw)
+            except (TypeError, ValueError):
+                continue
+
+            line_ref = str(mvj.get("lineRef") or "").strip()
+            veh_ref = str(mvj.get("vehicleRef") or "").strip()
+            dest_name = str(mvj.get("destinationShortName") or "").strip()
+            journey_ref = str(
+                (mvj.get("framedVehicleJourneyRef") or {}).get("datedVehicleJourneyRef")
+                or ""
+            )
+            route_disp = line_ref or veh_ref or "?"
+            uid_key = veh_ref or journey_ref or f"{lat:.5f}_{lon:.5f}"
+
+            is_tram = route_disp in ("1", "3")
+            mode = "tram" if is_tram else "bus"
+            mode_label = "Ratikka" if is_tram else "Bussi"
+
+            speed_val = mvj.get("speed")
+            bearing_val = mvj.get("bearing")
+
+            vehicles.append(
+                {
+                    "uid": f"nysse_{uid_key}",
+                    "id": veh_ref or uid_key,
+                    "mode": mode,
+                    "mode_label": mode_label,
+                    "area": "Tampere (Nysse)",
+                    "route": route_disp,
+                    "headsign": dest_name,
+                    "trip_id": journey_ref,
+                    "route_id": line_ref,
+                    "category": mode_label,
+                    "latitude": lat,
+                    "longitude": lon,
+                    "bearing": float(bearing_val) if bearing_val is not None else None,
+                    "speed_kmh": round(float(speed_val), 1)
+                    if speed_val is not None
                     else None,
                 }
             )
@@ -318,7 +388,6 @@ class JoukkoliikenneApiClient:
             if not veh.HasField("position"):
                 continue
             route_id = veh.trip.route_id if veh.HasField("trip") else ""
-            trip_id = veh.trip.trip_id if veh.HasField("trip") else ""
             label = veh.vehicle.label if veh.HasField("vehicle") else ""
             veh_id = veh.vehicle.id if veh.HasField("vehicle") else entity.id
             route_disp = route_id or label or veh_id
@@ -329,7 +398,7 @@ class JoukkoliikenneApiClient:
 
             vehicles.append(
                 {
-                    "uid": f"foli_{veh_id}_{trip_id}",
+                    "uid": f"foli_{veh_id}",
                     "id": veh_id,
                     "mode": mode,
                     "mode_label": mode_label,
@@ -349,11 +418,10 @@ class JoukkoliikenneApiClient:
             )
         return vehicles
 
-    def _collect_hsl_hfp_sync(self, duration_sec: float = 1.8) -> list[dict[str, Any]]:
+    def _collect_hsl_hfp_sync(self, duration_sec: float = 1.6) -> list[dict[str, Any]]:
         """Collect a short snapshot of live HSL vehicles from mqtt.hsl.fi HFP v2."""
         collected: dict[str, dict[str, Any]] = {}
 
-        # Topic structure: /hfp/v2/journey/ongoing/vp/<transport_mode>/<operator_id>/<vehicle_number>/<route_id>/<direction_id>/<headsign>/<start_time>/<next_stop>/<geohash_level>/<geohash>/<sid>
         def on_connect(client: mqtt.Client, userdata: Any, flags: Any, rc: int) -> None:
             if rc == 0:
                 client.subscribe(HSL_HFP_TOPIC, qos=0)
@@ -361,10 +429,8 @@ class JoukkoliikenneApiClient:
         def on_message(client: mqtt.Client, userdata: Any, msg: mqtt.MQTTMessage) -> None:
             try:
                 parts = msg.topic.split("/")
-                # parts[6] = transport_mode (bus, tram, train, subway, ferry)
                 raw_mode = parts[6] if len(parts) > 6 else "bus"
                 if raw_mode == "train":
-                    # Commuter trains are already provided by Digitraffic Rail
                     return
 
                 topic_headsign = parts[11] if len(parts) > 11 and parts[11] != "+" else ""
@@ -431,7 +497,7 @@ class JoukkoliikenneApiClient:
     async def get_hsl_vehicles(self) -> list[dict[str, Any]]:
         """Fetch live HSL buses, trams, metro, and ferries via HSL HFP v2 MQTT."""
         loop = asyncio.get_running_loop()
-        return await loop.run_in_executor(None, self._collect_hsl_hfp_sync, 1.8)
+        return await loop.run_in_executor(None, self._collect_hsl_hfp_sync, 1.6)
 
     async def get_digitraffic_trains(
         self,

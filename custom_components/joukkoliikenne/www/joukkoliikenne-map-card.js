@@ -10,6 +10,20 @@ class JoukkoliikenneMapCard extends HTMLElement {
     this._markersLayer = null;
     this._markersById = new Map();
     this._leafletReady = false;
+    this._vehicles = [];
+    this._pollTimer = null;
+    this._fetching = false;
+  }
+
+  connectedCallback() {
+    this._startPolling();
+  }
+
+  disconnectedCallback() {
+    if (this._pollTimer) {
+      clearInterval(this._pollTimer);
+      this._pollTimer = null;
+    }
   }
 
   setConfig(config) {
@@ -18,9 +32,34 @@ class JoukkoliikenneMapCard extends HTMLElement {
   }
 
   set hass(hass) {
+    const firstSet = !this._hass && !!hass;
     this._hass = hass;
     this._updateButtons();
-    this._updateMarkers();
+    if (firstSet) {
+      this._fetchVehicles();
+      this._startPolling();
+    }
+  }
+
+  _startPolling() {
+    if (this._pollTimer) return;
+    this._pollTimer = setInterval(() => this._fetchVehicles(), 10000);
+  }
+
+  async _fetchVehicles() {
+    if (!this._hass || this._fetching) return;
+    this._fetching = true;
+    try {
+      const res = await this._hass.callWS({ type: "joukkoliikenne/vehicles" });
+      if (res && Array.isArray(res.vehicles)) {
+        this._vehicles = res.vehicles;
+        this._updateMarkers();
+      }
+    } catch (err) {
+      // Ignore transient WS errors
+    } finally {
+      this._fetching = false;
+    }
   }
 
   _renderShell() {
@@ -225,13 +264,13 @@ class JoukkoliikenneMapCard extends HTMLElement {
     this._markersLayer = window.L.layerGroup().addTo(this._map);
     this._leafletReady = true;
     setTimeout(() => this._map && this._map.invalidateSize(), 150);
-    this._updateMarkers();
+    this._fetchVehicles();
   }
 
-  _matchesFilter(attrs) {
-    const mode = attrs.mode || "bus";
-    const category = attrs.category || "";
-    const area = attrs.area || "";
+  _matchesFilter(veh) {
+    const mode = veh.mode || "bus";
+    const category = veh.category || "";
+    const area = veh.area || "";
 
     const isCargoOrOther =
       mode === "cargo" ||
@@ -267,43 +306,37 @@ class JoukkoliikenneMapCard extends HTMLElement {
   _makeIcon(pic) {
     return window.L.divIcon({
       className: "jk-custom-marker",
-      html: `<img src="${pic}" style="width:28px;height:28px;display:block;filter:drop-shadow(0 2px 4px rgba(0,0,0,0.6));"/>`,
-      iconSize: [28, 28],
-      iconAnchor: [14, 14],
+      html: `<img src="${pic}" style="width:26px;height:26px;display:block;filter:drop-shadow(0 2px 4px rgba(0,0,0,0.6));"/>`,
+      iconSize: [26, 26],
+      iconAnchor: [13, 13],
     });
   }
 
   _updateMarkers() {
-    if (!this._leafletReady || !this._map || !this._markersLayer || !this._hass) return;
+    if (!this._leafletReady || !this._map || !this._markersLayer) return;
 
     const visibleIds = new Set();
     let count = 0;
 
-    Object.values(this._hass.states).forEach((st) => {
-      if (!st || !st.entity_id) return;
-      const isGeo = st.entity_id.startsWith("geo_location.");
-      const isFav = st.entity_id.startsWith("device_tracker.joukkoliikenne_suosikki_");
-      if (!isGeo && !isFav) return;
+    this._vehicles.forEach((veh) => {
+      if (!veh || typeof veh.latitude !== "number" || typeof veh.longitude !== "number") return;
+      if (!this._matchesFilter(veh)) return;
 
-      const attrs = st.attributes || {};
-      if (isGeo && attrs.source !== "joukkoliikenne") return;
-      if (typeof attrs.latitude !== "number" || typeof attrs.longitude !== "number") return;
-      if (!this._matchesFilter(attrs)) return;
-
-      const id = st.entity_id;
+      const id = veh.uid || veh.id;
       visibleIds.add(id);
       count += 1;
 
-      const mode = attrs.mode || "bus";
-      const pic = attrs.entity_picture || `/joukkoliikenne_static/${mode === "cargo" || mode === "other" ? "cargo" : mode}.svg`;
-      const title = st.attributes.friendly_name || id;
-      const speedText = attrs.speed_kmh != null ? `${attrs.speed_kmh} km/h` : "";
-      const areaText = attrs.area || "";
+      const mode = veh.mode || "bus";
+      const iconName = (mode === "cargo" || mode === "other") ? "cargo" : mode;
+      const pic = `/joukkoliikenne_static/${iconName}.svg`;
+      const title = veh.display_title || id;
+      const speedText = veh.speed_kmh != null ? `${veh.speed_kmh} km/h` : "";
+      const areaText = veh.area || "";
       const popupHtml = `<strong>${title}</strong><br/>${areaText}${speedText ? " • " + speedText : ""}`;
 
       const existing = this._markersById.get(id);
       if (existing) {
-        existing.marker.setLatLng([attrs.latitude, attrs.longitude]);
+        existing.marker.setLatLng([veh.latitude, veh.longitude]);
         if (existing.pic !== pic) {
           existing.marker.setIcon(this._makeIcon(pic));
           existing.pic = pic;
@@ -313,7 +346,7 @@ class JoukkoliikenneMapCard extends HTMLElement {
           existing.popupHtml = popupHtml;
         }
       } else {
-        const marker = window.L.marker([attrs.latitude, attrs.longitude], {
+        const marker = window.L.marker([veh.latitude, veh.longitude], {
           icon: this._makeIcon(pic),
         })
           .bindPopup(popupHtml)
