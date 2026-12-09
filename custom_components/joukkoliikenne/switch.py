@@ -17,7 +17,7 @@ LAYER_SWITCHES = [
     ("long_distance_trains", "Kaukojunat", "mdi:train", "joukkoliikenne_kaukojunat"),
     ("commuter_trains", "Lähijunat", "mdi:train-variant", "joukkoliikenne_lahijunat"),
     ("waltti_jyvaskyla", "Waltti: Jyväskylä (Linkki)", "mdi:bus", "joukkoliikenne_waltti_jyvaskyla"),
-    ("waltti_tampere", "Waltti: Tampere (Nysse)", "mdi:bus", "joukkoliikenne_waltti_tampere"),
+    ("waltti_tampere", "Tampere (Nysse)", "mdi:bus", "joukkoliikenne_waltti_tampere"),
     ("waltti_lahti", "Waltti: Lahti (LSL)", "mdi:bus", "joukkoliikenne_waltti_lahti"),
     ("waltti_joensuu", "Waltti: Joensuu (JOJO)", "mdi:bus", "joukkoliikenne_waltti_joensuu"),
     ("waltti_oulu", "Waltti: Oulu (OSL)", "mdi:bus", "joukkoliikenne_waltti_oulu"),
