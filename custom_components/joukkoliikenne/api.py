@@ -82,6 +82,8 @@ class JoukkoliikenneApiClient:
         self._lang = lang
         self._waltti_client_id = waltti_client_id
         self._waltti_client_secret = waltti_client_secret
+        # Short TTL cache for HSL HFP vehicles so lower-frequency vessels (ferries/metros) don't flicker
+        self._hsl_cache: dict[str, tuple[float, dict[str, Any]]] = {}
 
     def _routing_headers(self) -> dict[str, str]:
         return {
@@ -418,9 +420,9 @@ class JoukkoliikenneApiClient:
             )
         return vehicles
 
-    def _collect_hsl_hfp_sync(self, duration_sec: float = 1.6) -> list[dict[str, Any]]:
-        """Collect a short snapshot of live HSL vehicles from mqtt.hsl.fi HFP v2."""
-        collected: dict[str, dict[str, Any]] = {}
+    def _collect_hsl_hfp_sync(self, duration_sec: float = 2.4) -> list[dict[str, Any]]:
+        """Collect live HSL vehicles (bus, tram, metro, ferry) from mqtt.hsl.fi HFP v2."""
+        now_ts = time.time()
 
         def on_connect(client: mqtt.Client, userdata: Any, flags: Any, rc: int) -> None:
             if rc == 0:
@@ -429,7 +431,8 @@ class JoukkoliikenneApiClient:
         def on_message(client: mqtt.Client, userdata: Any, msg: mqtt.MQTTMessage) -> None:
             try:
                 parts = msg.topic.split("/")
-                raw_mode = parts[6] if len(parts) > 6 else "bus"
+                # Topic: /hfp/v2/journey/ongoing/vp/<transport_mode>/<operator_id>/<vehicle_number>/<route_id>/<direction_id>/<headsign>/...
+                raw_mode = (parts[6] if len(parts) > 6 else "bus").lower()
                 if raw_mode == "train":
                     return
 
@@ -444,37 +447,43 @@ class JoukkoliikenneApiClient:
                 oper = str(vp.get("oper") or (parts[7] if len(parts) > 7 else ""))
                 veh_num = str(vp.get("veh") or (parts[8] if len(parts) > 8 else ""))
                 desi = str(vp.get("desi") or "").strip()
-                route_disp = desi or (parts[9].replace("HSL:", "") if len(parts) > 9 else veh_num)
+                raw_route_id = parts[9].replace("HSL:", "") if len(parts) > 9 else ""
+                route_disp = desi or raw_route_id or veh_num
                 spd_ms = vp.get("spd")
                 hdg = vp.get("hdg")
 
-                mode_map = {
-                    "bus": ("bus", "Bussi"),
-                    "tram": ("tram", "Ratikka"),
-                    "subway": ("subway", "Metro"),
-                    "ferry": ("ferry", "Lautta"),
-                }
-                mode, mode_label = mode_map.get(raw_mode, ("bus", "Bussi"))
-                uid = f"hsl_{oper}_{veh_num}"
+                # HSL HFP transport_mode values: bus, tram, metro, ferry (also check 31M1/31M2/1019 fallback)
+                if raw_mode in ("metro", "subway") or route_disp.upper() in ("M1", "M2") or raw_route_id.startswith("31M"):
+                    mode, mode_label = "subway", "Metro"
+                elif raw_mode == "tram":
+                    mode, mode_label = "tram", "Ratikka"
+                elif raw_mode == "ferry" or raw_route_id == "1019":
+                    mode, mode_label = "ferry", "Lautta"
+                else:
+                    mode, mode_label = "bus", "Bussi"
 
-                collected[uid] = {
-                    "uid": uid,
-                    "id": veh_num,
-                    "mode": mode,
-                    "mode_label": mode_label,
-                    "area": "HSL (Helsinki)",
-                    "route": route_disp,
-                    "headsign": topic_headsign,
-                    "category": mode_label,
-                    "latitude": float(lat),
-                    "longitude": float(lon),
-                    "bearing": float(hdg) if hdg is not None else None,
-                    "speed_kmh": round(float(spd_ms) * 3.6, 1) if spd_ms is not None else None,
-                }
+                uid = f"hsl_{mode}_{oper}_{veh_num}"
+                self._hsl_cache[uid] = (
+                    time.time(),
+                    {
+                        "uid": uid,
+                        "id": veh_num,
+                        "mode": mode,
+                        "mode_label": mode_label,
+                        "area": "HSL (Helsinki)",
+                        "route": route_disp,
+                        "headsign": topic_headsign,
+                        "category": mode_label,
+                        "latitude": float(lat),
+                        "longitude": float(lon),
+                        "bearing": float(hdg) if hdg is not None else None,
+                        "speed_kmh": round(float(spd_ms) * 3.6, 1) if spd_ms is not None else None,
+                    },
+                )
             except Exception:
                 return
 
-        client = mqtt.Client(client_id=f"ha-jk-{int(time.time() * 1000) % 1000000}", clean_session=True)
+        client = mqtt.Client(client_id=f"ha-jk-{int(now_ts * 1000) % 1000000}", clean_session=True)
         client.tls_set(cert_reqs=ssl.CERT_REQUIRED)
         client.on_connect = on_connect
         client.on_message = on_message
@@ -492,12 +501,24 @@ class JoukkoliikenneApiClient:
             except Exception:
                 pass
 
-        return list(collected.values())
+        # Prune stale entries older than 35 seconds and return active vehicles
+        cutoff = time.time() - 35.0
+        active: list[dict[str, Any]] = []
+        expired_keys: list[str] = []
+        for uid, (ts, veh_data) in self._hsl_cache.items():
+            if ts >= cutoff:
+                active.append(veh_data)
+            else:
+                expired_keys.append(uid)
+        for k in expired_keys:
+            self._hsl_cache.pop(k, None)
+
+        return active
 
     async def get_hsl_vehicles(self) -> list[dict[str, Any]]:
         """Fetch live HSL buses, trams, metro, and ferries via HSL HFP v2 MQTT."""
         loop = asyncio.get_running_loop()
-        return await loop.run_in_executor(None, self._collect_hsl_hfp_sync, 1.6)
+        return await loop.run_in_executor(None, self._collect_hsl_hfp_sync, 2.4)
 
     async def get_digitraffic_trains(
         self,

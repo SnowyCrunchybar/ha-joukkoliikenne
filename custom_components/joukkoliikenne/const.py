@@ -7,7 +7,7 @@ LOGGER: Logger = getLogger(__package__)
 
 DOMAIN = "joukkoliikenne"
 NAME = "Joukkoliikenne"
-VERSION = "0.4.0"
+VERSION = "0.4.1"
 ATTRIBUTION = "Data: Digitransit, Waltti Open Data, Nysse, Föli, HSL HFP & Fintraffic Digitraffic"
 
 STATIC_URL_PATH = "/joukkoliikenne_static"
