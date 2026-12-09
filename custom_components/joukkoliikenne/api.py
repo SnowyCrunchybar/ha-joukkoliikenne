@@ -1,4 +1,4 @@
-"""Async API client for Digitransit, Waltti GTFS-RT, Föli GTFS-RT, and Digitraffic Rail."""
+"""Async API client for Digitransit, Waltti GTFS-RT, Nysse GTFS-RT, Föli GTFS-RT, and Digitraffic Rail."""
 
 from __future__ import annotations
 
@@ -16,7 +16,9 @@ from .const import (
     GEOCODING_ENDPOINT,
     HSL_VEHICLE_POSITIONS_ENDPOINT,
     LOGGER,
+    NYSSE_VEHICLE_POSITIONS_ENDPOINT,
     ROUTING_ENDPOINTS,
+    VERSION,
     WALTTI_CITIES,
 )
 
@@ -58,7 +60,7 @@ def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
 
 
 class JoukkoliikenneApiClient:
-    """Async client combining Digitransit, Waltti GTFS-RT, Föli GTFS-RT, and Digitraffic Rail."""
+    """Async client combining Digitransit, Waltti, Nysse, Föli, HSL, and Digitraffic Rail."""
 
     def __init__(
         self,
@@ -202,7 +204,10 @@ class JoukkoliikenneApiClient:
         route_gtfs_ids: set[str] | None = None,
         active_trip_ids: set[str] | None = None,
     ) -> list[dict[str, Any]]:
-        """Fetch and decode Waltti GTFS-RT VehiclePosition feed for one city."""
+        """Fetch and decode Waltti (or Nysse) GTFS-RT VehiclePosition feed for one city."""
+        if city == "tampere":
+            return await self.get_nysse_vehicles()
+
         if not self._waltti_client_id or not self._waltti_client_secret:
             return []
 
@@ -259,6 +264,68 @@ class JoukkoliikenneApiClient:
                     "headsign": headsign,
                     "trip_id": trip_id,
                     "route_id": route_id,
+                    "category": "Bussi",
+                    "latitude": veh.position.latitude,
+                    "longitude": veh.position.longitude,
+                    "bearing": veh.position.bearing
+                    if veh.position.HasField("bearing")
+                    else None,
+                    "speed_kmh": round(veh.position.speed * 3.6, 1)
+                    if veh.position.HasField("speed")
+                    else None,
+                }
+            )
+        return vehicles
+
+    async def get_nysse_vehicles(self) -> list[dict[str, Any]]:
+        """Fetch live Nysse (Tampere) buses and trams via ITS Factory GTFS-RT."""
+        try:
+            async with self._session.get(
+                NYSSE_VEHICLE_POSITIONS_ENDPOINT,
+                timeout=aiohttp.ClientTimeout(total=10),
+            ) as resp:
+                if resp.status != 200:
+                    return []
+                raw_bytes = await resp.read()
+        except (aiohttp.ClientError, asyncio.TimeoutError):
+            return []
+
+        try:
+            feed = gtfs_realtime_pb2.FeedMessage()
+            feed.ParseFromString(raw_bytes)
+        except (DecodeError, ValueError):
+            return []
+
+        vehicles: list[dict[str, Any]] = []
+        for entity in feed.entity:
+            if not entity.HasField("vehicle"):
+                continue
+            veh = entity.vehicle
+            if not veh.HasField("position"):
+                continue
+
+            route_id = veh.trip.route_id if veh.HasField("trip") else ""
+            trip_id = veh.trip.trip_id if veh.HasField("trip") else ""
+            label = veh.vehicle.label if veh.HasField("vehicle") else ""
+            veh_id = veh.vehicle.id if veh.HasField("vehicle") else entity.id
+            route_disp = route_id or label or veh_id
+
+            is_tram = route_disp in ("1", "3")
+            mode = "tram" if is_tram else "bus"
+            mode_label = "Ratikka" if is_tram else "Bussi"
+
+            vehicles.append(
+                {
+                    "uid": f"nysse_{veh_id}_{trip_id}",
+                    "id": veh_id,
+                    "mode": mode,
+                    "mode_label": mode_label,
+                    "area": "Tampere (Nysse)",
+                    "route": route_disp,
+                    "headsign": label if label and label != route_disp else "",
+                    "trip_id": trip_id,
+                    "route_id": route_id,
+                    "category": mode_label,
                     "latitude": veh.position.latitude,
                     "longitude": veh.position.longitude,
                     "bearing": veh.position.bearing
@@ -330,7 +397,7 @@ class JoukkoliikenneApiClient:
         return vehicles
 
     async def get_hsl_vehicles(self) -> list[dict[str, Any]]:
-        """Fetch live HSL (Helsinki region) buses, trams, metro, and ferries."""
+        """Fetch live HSL (Helsinki region) buses, trams, metro, and ferries via GTFS-RT v2."""
         if not self._api_key:
             return []
 
@@ -342,6 +409,7 @@ class JoukkoliikenneApiClient:
                 timeout=aiohttp.ClientTimeout(total=12),
             ) as resp:
                 if resp.status != 200:
+                    LOGGER.debug("HSL vehicle positions HTTP %s", resp.status)
                     return []
                 raw_bytes = await resp.read()
         except (aiohttp.ClientError, asyncio.TimeoutError):
@@ -415,7 +483,7 @@ class JoukkoliikenneApiClient:
         """Fetch Kaukojuna, Lähijuna, and Cargo / other rail rolling stock from Digitraffic."""
         headers = {
             "Accept-Encoding": "gzip",
-            "Digitraffic-User": "ha-joukkoliikenne/0.2.9",
+            "Digitraffic-User": f"ha-joukkoliikenne/{VERSION}",
         }
         try:
             loc_resp, tr_resp = await asyncio.gather(
@@ -455,19 +523,29 @@ class JoukkoliikenneApiClient:
 
             lon, lat = coords[0], coords[1]
             meta = trains_meta.get(train_num, {})
-            raw_category = meta.get("trainCategory") or "Long-distance"
-            train_type = meta.get("trainType") or ""
+            raw_category = meta.get("trainCategory")
+            train_type = (meta.get("trainType") or "").upper()
             commuter_id = meta.get("commuterLineid") or ""
 
-            if raw_category == "Cargo":
+            # Fallback classification by VR train numbering if metadata is missing
+            if not raw_category:
+                num_int = int(train_num) if train_num.isdigit() else 0
+                if (2000 <= num_int <= 5999) or num_int >= 50000:
+                    raw_category = "Cargo"
+                elif 8000 <= num_int <= 9999:
+                    raw_category = "Commuter"
+                else:
+                    raw_category = "Long-distance"
+
+            if raw_category == "Cargo" or train_type in ("T", "V", "MV", "MUV"):
                 category = "Cargo"
                 mode = "cargo"
                 mode_label = "Tavarajuna"
-            elif raw_category == "Commuter" or commuter_id or train_type in ("HL",):
+            elif raw_category == "Commuter" or commuter_id or train_type == "HL":
                 category = "Commuter"
                 mode = "train"
                 mode_label = "Lähijuna"
-            elif raw_category == "Long-distance":
+            elif raw_category == "Long-distance" or train_type in ("IC", "S", "PYO", "HDM", "H", "P"):
                 category = "Long-distance"
                 mode = "train"
                 mode_label = "Kaukojuna"

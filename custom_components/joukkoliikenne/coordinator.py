@@ -194,7 +194,7 @@ class GlobalHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "long_distance_trains": True,
             "commuter_trains": True,
             "waltti_jyvaskyla": True,
-            "waltti_tampere": False,
+            "waltti_tampere": True,
             "waltti_lahti": False,
             "waltti_joensuu": False,
             "waltti_oulu": False,
@@ -231,7 +231,7 @@ class GlobalHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return routes
 
     async def _async_update_data(self) -> dict[str, Any]:
-        """Fetch trains, Waltti, Föli, and HSL vehicles."""
+        """Fetch trains, Waltti, Nysse, Föli, and HSL vehicles."""
         fav_set = {r.upper() for r in self.favorite_routes}
         stop_filter = self.selected_stop_filter
         route_filter = self.selected_route_filter.upper()
@@ -365,10 +365,11 @@ class GlobalHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     matched_stops = route_to_stops.get(short_route.upper(), [])
                     veh["stops"] = matched_stops
                     headsign_clean = (veh.get("headsign") or "").title()
+                    m_lbl = veh.get("mode_label", "Bussi")
                     veh["display_title"] = (
-                        f"Bussi {short_route} — {headsign_clean}"
+                        f"{m_lbl} {short_route} — {headsign_clean}"
                         if headsign_clean
-                        else f"Bussi {short_route}"
+                        else f"{m_lbl} {short_route}"
                     )
 
                     is_stop_match = (

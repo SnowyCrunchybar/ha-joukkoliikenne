@@ -1,0 +1,65 @@
+{
+  "config": {
+    "step": {
+      "account": {
+        "title": "Joukkoliikenne – API-avaimet ja asetukset",
+        "description": "Syötä Digitransit API-avain (pakollinen) sekä halutessasi Waltti GTFS-RT -tunnukset.",
+        "data": {
+          "api_key": "Digitransit API-avain",
+          "waltti_city": "Ensisijainen Waltti-kaupunki",
+          "waltti_client_id": "Waltti Client ID (valinnainen)",
+          "waltti_client_secret": "Waltti Client Secret (valinnainen)",
+          "favorite_routes": "Suosikkilinjat (pilkulla erotettuna, esim. 18, 25, IC 23)",
+          "create_dashboard": "Luo Joukkoliikenne-kojelauta automaattisesti",
+          "lang": "Kieli"
+        }
+      },
+      "search_stop": {
+        "title": "Hae pysäkkiä tai asemaa",
+        "data": {
+          "region": "Alue",
+          "search_term": "Pysäkin tai aseman nimi"
+        }
+      },
+      "select_stop": {
+        "title": "Valitse pysäkki",
+        "data": {
+          "stop_id": "Pysäkki",
+          "departures_count": "Näytettävien lähtöjen määrä",
+          "route_filter": "Linjasuodatin (valinnainen, esim. 18, 25)",
+          "walk_time": "Kävelyaika pysäkille (min)",
+          "track_vehicles": "Seuraa tämän pysäkin ajoneuvoja Suosikit-kartalla"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Virheellinen Digitransit API-avain.",
+      "cannot_connect": "Yhteys Digitransit-rajapintaan epäonnistui.",
+      "no_stops_found": "Hakusanalla ei löytynyt pysäkkejä."
+    },
+    "abort": {
+      "account_invalid_auth": "Tilin API-avain on virheellinen."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Muokkaa asetuksia",
+        "data": {
+          "api_key": "Digitransit API-avain",
+          "waltti_city": "Ensisijainen Waltti-kaupunki",
+          "waltti_client_id": "Waltti Client ID",
+          "waltti_client_secret": "Waltti Client Secret",
+          "favorite_routes": "Suosikkilinjat",
+          "create_dashboard": "Päivitä Joukkoliikenne-kojelauta",
+          "lang": "Kieli",
+          "stop_name": "Pysäkin nimi",
+          "departures_count": "Näytettävien lähtöjen määrä",
+          "route_filter": "Linjasuodatin",
+          "walk_time": "Kävelyaika pysäkille (min)",
+          "track_vehicles": "Seuraa ajoneuvoja kartalla"
+        }
+      }
+    }
+  }
+}
