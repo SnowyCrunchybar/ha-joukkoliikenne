@@ -231,7 +231,7 @@ class GlobalHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return routes
 
     async def _async_update_data(self) -> dict[str, Any]:
-        """Fetch trains, Waltti, Nysse, Föli, and HSL vehicles."""
+        """Fetch trains, Waltti, Tampere Nysse, Föli, and HSL vehicles."""
         fav_set = {r.upper() for r in self.favorite_routes}
         stop_filter = self.selected_stop_filter
         route_filter = self.selected_route_filter.upper()

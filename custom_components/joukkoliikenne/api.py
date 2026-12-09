@@ -1,23 +1,29 @@
-"""Async API client for Digitransit, Waltti GTFS-RT, Nysse GTFS-RT, Föli GTFS-RT, and Digitraffic Rail."""
+"""Async API client for Digitransit, Waltti GTFS-RT, Tampere Waltti, Föli, HSL HFP MQTT, and Digitraffic Rail."""
 
 from __future__ import annotations
 
 import asyncio
+import json
 import math
+import ssl
+import time
 from typing import Any
 import aiohttp
 from google.protobuf.message import DecodeError
 from google.transit import gtfs_realtime_pb2
+import paho.mqtt.client as mqtt
 
 from .const import (
     DIGITRAFFIC_LOCATIONS_ENDPOINT,
     DIGITRAFFIC_TRAINS_ENDPOINT,
     FOLI_VEHICLE_POSITIONS_ENDPOINT,
     GEOCODING_ENDPOINT,
-    HSL_VEHICLE_POSITIONS_ENDPOINT,
+    HSL_HFP_TOPIC,
+    HSL_MQTT_HOST,
+    HSL_MQTT_PORT,
     LOGGER,
-    NYSSE_VEHICLE_POSITIONS_ENDPOINT,
     ROUTING_ENDPOINTS,
+    TAMPERE_WALTTI_VP_ENDPOINT,
     VERSION,
     WALTTI_CITIES,
 )
@@ -60,7 +66,7 @@ def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
 
 
 class JoukkoliikenneApiClient:
-    """Async client combining Digitransit, Waltti, Nysse, Föli, HSL, and Digitraffic Rail."""
+    """Async client combining Digitransit, Waltti, Tampere Nysse, Föli, HSL HFP, and Digitraffic Rail."""
 
     def __init__(
         self,
@@ -204,14 +210,15 @@ class JoukkoliikenneApiClient:
         route_gtfs_ids: set[str] | None = None,
         active_trip_ids: set[str] | None = None,
     ) -> list[dict[str, Any]]:
-        """Fetch and decode Waltti (or Nysse) GTFS-RT VehiclePosition feed for one city."""
-        if city == "tampere":
-            return await self.get_nysse_vehicles()
-
+        """Fetch and decode Waltti GTFS-RT VehiclePosition feed for one city (including Tampere)."""
         if not self._waltti_client_id or not self._waltti_client_secret:
             return []
 
-        url = f"https://data.waltti.fi/{city}/api/gtfsrealtime/v1.0/feed/vehicleposition"
+        if city == "tampere":
+            url = TAMPERE_WALTTI_VP_ENDPOINT
+        else:
+            url = f"https://data.waltti.fi/{city}/api/gtfsrealtime/v1.0/feed/vehicleposition"
+
         auth = aiohttp.BasicAuth(self._waltti_client_id, self._waltti_client_secret)
 
         try:
@@ -219,11 +226,14 @@ class JoukkoliikenneApiClient:
                 url, auth=auth, timeout=aiohttp.ClientTimeout(total=10)
             ) as resp:
                 if resp.status in (401, 403):
-                    raise DigitransitAuthError("Waltti Client ID tai Secret virheellinen")
+                    LOGGER.debug("Waltti auth failed for %s (HTTP %s)", city, resp.status)
+                    return []
                 if resp.status != 200:
+                    LOGGER.debug("Waltti fetch HTTP %s for %s", resp.status, city)
                     return []
                 raw_bytes = await resp.read()
-        except (aiohttp.ClientError, asyncio.TimeoutError):
+        except (aiohttp.ClientError, asyncio.TimeoutError) as err:
+            LOGGER.debug("Waltti fetch error for %s: %s", city, err)
             return []
 
         try:
@@ -253,76 +263,19 @@ class JoukkoliikenneApiClient:
                 if trip_id not in stripped_trips and route_id not in stripped_routes:
                     continue
 
+            is_tampere_tram = city == "tampere" and route_id in ("1", "3")
+            mode = "tram" if is_tampere_tram else "bus"
+            mode_label = "Ratikka" if is_tampere_tram else "Bussi"
+
             vehicles.append(
                 {
                     "uid": f"waltti_{city}_{veh_id}_{trip_id}",
                     "id": veh_id,
-                    "mode": "bus",
-                    "mode_label": "Bussi",
+                    "mode": mode,
+                    "mode_label": mode_label,
                     "area": city_label,
                     "route": route_id,
                     "headsign": headsign,
-                    "trip_id": trip_id,
-                    "route_id": route_id,
-                    "category": "Bussi",
-                    "latitude": veh.position.latitude,
-                    "longitude": veh.position.longitude,
-                    "bearing": veh.position.bearing
-                    if veh.position.HasField("bearing")
-                    else None,
-                    "speed_kmh": round(veh.position.speed * 3.6, 1)
-                    if veh.position.HasField("speed")
-                    else None,
-                }
-            )
-        return vehicles
-
-    async def get_nysse_vehicles(self) -> list[dict[str, Any]]:
-        """Fetch live Nysse (Tampere) buses and trams via ITS Factory GTFS-RT."""
-        try:
-            async with self._session.get(
-                NYSSE_VEHICLE_POSITIONS_ENDPOINT,
-                timeout=aiohttp.ClientTimeout(total=10),
-            ) as resp:
-                if resp.status != 200:
-                    return []
-                raw_bytes = await resp.read()
-        except (aiohttp.ClientError, asyncio.TimeoutError):
-            return []
-
-        try:
-            feed = gtfs_realtime_pb2.FeedMessage()
-            feed.ParseFromString(raw_bytes)
-        except (DecodeError, ValueError):
-            return []
-
-        vehicles: list[dict[str, Any]] = []
-        for entity in feed.entity:
-            if not entity.HasField("vehicle"):
-                continue
-            veh = entity.vehicle
-            if not veh.HasField("position"):
-                continue
-
-            route_id = veh.trip.route_id if veh.HasField("trip") else ""
-            trip_id = veh.trip.trip_id if veh.HasField("trip") else ""
-            label = veh.vehicle.label if veh.HasField("vehicle") else ""
-            veh_id = veh.vehicle.id if veh.HasField("vehicle") else entity.id
-            route_disp = route_id or label or veh_id
-
-            is_tram = route_disp in ("1", "3")
-            mode = "tram" if is_tram else "bus"
-            mode_label = "Ratikka" if is_tram else "Bussi"
-
-            vehicles.append(
-                {
-                    "uid": f"nysse_{veh_id}_{trip_id}",
-                    "id": veh_id,
-                    "mode": mode,
-                    "mode_label": mode_label,
-                    "area": "Tampere (Nysse)",
-                    "route": route_disp,
-                    "headsign": label if label and label != route_disp else "",
                     "trip_id": trip_id,
                     "route_id": route_id,
                     "category": mode_label,
@@ -396,82 +349,89 @@ class JoukkoliikenneApiClient:
             )
         return vehicles
 
-    async def get_hsl_vehicles(self) -> list[dict[str, Any]]:
-        """Fetch live HSL (Helsinki region) buses, trams, metro, and ferries via GTFS-RT v2."""
-        if not self._api_key:
-            return []
+    def _collect_hsl_hfp_sync(self, duration_sec: float = 1.8) -> list[dict[str, Any]]:
+        """Collect a short snapshot of live HSL vehicles from mqtt.hsl.fi HFP v2."""
+        collected: dict[str, dict[str, Any]] = {}
 
-        headers = {"digitransit-subscription-key": self._api_key}
-        try:
-            async with self._session.get(
-                HSL_VEHICLE_POSITIONS_ENDPOINT,
-                headers=headers,
-                timeout=aiohttp.ClientTimeout(total=12),
-            ) as resp:
-                if resp.status != 200:
-                    LOGGER.debug("HSL vehicle positions HTTP %s", resp.status)
-                    return []
-                raw_bytes = await resp.read()
-        except (aiohttp.ClientError, asyncio.TimeoutError):
-            return []
+        # Topic structure: /hfp/v2/journey/ongoing/vp/<transport_mode>/<operator_id>/<vehicle_number>/<route_id>/<direction_id>/<headsign>/<start_time>/<next_stop>/<geohash_level>/<geohash>/<sid>
+        def on_connect(client: mqtt.Client, userdata: Any, flags: Any, rc: int) -> None:
+            if rc == 0:
+                client.subscribe(HSL_HFP_TOPIC, qos=0)
 
-        try:
-            feed = gtfs_realtime_pb2.FeedMessage()
-            feed.ParseFromString(raw_bytes)
-        except (DecodeError, ValueError):
-            return []
+        def on_message(client: mqtt.Client, userdata: Any, msg: mqtt.MQTTMessage) -> None:
+            try:
+                parts = msg.topic.split("/")
+                # parts[6] = transport_mode (bus, tram, train, subway, ferry)
+                raw_mode = parts[6] if len(parts) > 6 else "bus"
+                if raw_mode == "train":
+                    # Commuter trains are already provided by Digitraffic Rail
+                    return
 
-        vehicles: list[dict[str, Any]] = []
-        for entity in feed.entity:
-            if not entity.HasField("vehicle"):
-                continue
-            veh = entity.vehicle
-            if not veh.HasField("position"):
-                continue
+                topic_headsign = parts[11] if len(parts) > 11 and parts[11] != "+" else ""
+                payload = json.loads(msg.payload.decode("utf-8"))
+                vp = payload.get("VP") or {}
+                lat = vp.get("lat")
+                lon = vp.get("long")
+                if lat is None or lon is None:
+                    return
 
-            route_id = veh.trip.route_id if veh.HasField("trip") else ""
-            trip_id = veh.trip.trip_id if veh.HasField("trip") else ""
-            label = veh.vehicle.label if veh.HasField("vehicle") else ""
-            veh_id = veh.vehicle.id if veh.HasField("vehicle") else entity.id
+                oper = str(vp.get("oper") or (parts[7] if len(parts) > 7 else ""))
+                veh_num = str(vp.get("veh") or (parts[8] if len(parts) > 8 else ""))
+                desi = str(vp.get("desi") or "").strip()
+                route_disp = desi or (parts[9].replace("HSL:", "") if len(parts) > 9 else veh_num)
+                spd_ms = vp.get("spd")
+                hdg = vp.get("hdg")
 
-            clean_route = route_id.replace("HSL:", "", 1)
-            if len(clean_route) > 4 and clean_route[-1] in ("1", "2") and clean_route[:-1].isdigit():
-                clean_route = clean_route[:-1]
-            route_disp = clean_route or label or veh_id
+                mode_map = {
+                    "bus": ("bus", "Bussi"),
+                    "tram": ("tram", "Ratikka"),
+                    "subway": ("subway", "Metro"),
+                    "ferry": ("ferry", "Lautta"),
+                }
+                mode, mode_label = mode_map.get(raw_mode, ("bus", "Bussi"))
+                uid = f"hsl_{oper}_{veh_num}"
 
-            mode = "bus"
-            mode_label = "Bussi"
-            if clean_route.isdigit() and 1 <= int(clean_route) <= 15:
-                mode = "tram"
-                mode_label = "Ratikka"
-            elif clean_route.startswith("M") or clean_route in ("M1", "M2"):
-                mode = "subway"
-                mode_label = "Metro"
-            elif clean_route in ("FERRY", "LAUTTA") or "lautta" in label.lower():
-                mode = "ferry"
-                mode_label = "Lautta"
-
-            vehicles.append(
-                {
-                    "uid": f"hsl_{veh_id}_{trip_id}",
-                    "id": veh_id,
+                collected[uid] = {
+                    "uid": uid,
+                    "id": veh_num,
                     "mode": mode,
                     "mode_label": mode_label,
                     "area": "HSL (Helsinki)",
                     "route": route_disp,
-                    "headsign": label if label and label != route_disp else "",
+                    "headsign": topic_headsign,
                     "category": mode_label,
-                    "latitude": veh.position.latitude,
-                    "longitude": veh.position.longitude,
-                    "bearing": veh.position.bearing
-                    if veh.position.HasField("bearing")
-                    else None,
-                    "speed_kmh": round(veh.position.speed * 3.6, 1)
-                    if veh.position.HasField("speed")
-                    else None,
+                    "latitude": float(lat),
+                    "longitude": float(lon),
+                    "bearing": float(hdg) if hdg is not None else None,
+                    "speed_kmh": round(float(spd_ms) * 3.6, 1) if spd_ms is not None else None,
                 }
-            )
-        return vehicles
+            except Exception:
+                return
+
+        client = mqtt.Client(client_id=f"ha-jk-{int(time.time() * 1000) % 1000000}", clean_session=True)
+        client.tls_set(cert_reqs=ssl.CERT_REQUIRED)
+        client.on_connect = on_connect
+        client.on_message = on_message
+
+        try:
+            client.connect(HSL_MQTT_HOST, HSL_MQTT_PORT, keepalive=15)
+            client.loop_start()
+            time.sleep(duration_sec)
+            client.loop_stop()
+            client.disconnect()
+        except Exception as err:
+            LOGGER.debug("HSL MQTT HFP snapshot error: %s", err)
+            try:
+                client.loop_stop()
+            except Exception:
+                pass
+
+        return list(collected.values())
+
+    async def get_hsl_vehicles(self) -> list[dict[str, Any]]:
+        """Fetch live HSL buses, trams, metro, and ferries via HSL HFP v2 MQTT."""
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(None, self._collect_hsl_hfp_sync, 1.8)
 
     async def get_digitraffic_trains(
         self,
@@ -527,7 +487,6 @@ class JoukkoliikenneApiClient:
             train_type = (meta.get("trainType") or "").upper()
             commuter_id = meta.get("commuterLineid") or ""
 
-            # Fallback classification by VR train numbering if metadata is missing
             if not raw_category:
                 num_int = int(train_num) if train_num.isdigit() else 0
                 if (2000 <= num_int <= 5999) or num_int >= 50000:
